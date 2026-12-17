@@ -16,8 +16,9 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phase 0 (repository skeleton).** The binaries only print their version and
-exit. The features below describe the planned scope, not what works today.
+**Phase 1 (domain model and platform interfaces).** The binaries still only
+print their version and exit. The features below describe the planned scope, not
+what works today.
 
 ## What it does
 

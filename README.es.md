@@ -17,9 +17,9 @@ sino el motor.
 
 ## Estado
 
-**Fase 0 (esqueleto del repositorio).** Los binarios solo muestran su versión y
-terminan. Las funciones siguientes describen el alcance previsto, no lo que ya
-funciona.
+**Fase 1 (modelo de dominio e interfaces de plataforma).** Los binarios todavía
+solo muestran su versión y terminan. Las funciones siguientes describen el
+alcance previsto, no lo que ya funciona.
 
 ## Qué hace
 
