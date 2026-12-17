@@ -14,6 +14,11 @@ report and export.
 It is a from-scratch redesign of the DMS plugin `dsr-network-analyzer`,
 decoupled from any desktop shell. The UI is not the product; the engine is.
 
+## Status
+
+**Phase 0 (repository skeleton).** The binaries only print their version and
+exit. The features below describe the planned scope, not what works today.
+
 ## What it does
 
 - **Traffic monitoring** — per-interface rx/tx rates from `/proc/net/dev`,
@@ -34,3 +39,65 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
   containers, `CAP_NET_RAW`/`ping_group_range` documented alternatives.
 
 ## Architecture
+
+Two binaries share one set of packages:
+
+| Binary      | Role                                               |
+|-------------|----------------------------------------------------|
+| `sentineld` | Daemon: collects metrics, evaluates rules, stores. |
+| `sentinel`  | CLI: queries, reports and exports.                 |
+
+```text
+modules/
+  cmd/        entry points (sentinel, sentineld)
+  domain/     core types, no I/O
+  platform/   operating system access
+  netdev/     interface traffic
+  probe/      connectivity diagnostics
+  devices/    LAN discovery
+  store/      SQLite persistence
+  alerts/     rules and notifiers
+  usage/      consumption accounting
+  report/     reports and export
+  config/     configuration loading
+  cmdutil/    helpers shared by the commands
+  tui/        terminal interface
+pkg/          public packages
+docs/         documentation
+scripts/      repository checks
+testdata/     test fixtures
+```
+
+## Build from source
+
+Requirements: Go 1.22 or later and GNU Make (Git Bash on Windows).
+`make test` also needs a C compiler; `make lint` needs golangci-lint v2.
+
+```bash
+make build
+./dist/sentinel
+./dist/sentineld
+```
+
+| Target         | Action                              |
+|----------------|-------------------------------------|
+| `make build`   | Build both binaries into `dist/`.   |
+| `make test`    | Run the tests with `-race`.         |
+| `make vet`     | Run `go vet`.                       |
+| `make lint`    | Run golangci-lint.                  |
+| `make headers` | Check the file headers.             |
+| `make clean`   | Remove `dist/`.                     |
+
+Linux is the target platform. Windows binaries are built to keep the code
+portable.
+
+## Documentation
+
+- [Project rules](rules.md)
+- [Conventions](docs/CONVENTIONS.md)
+- [Installation](docs/INSTALL.md)
+- [Permissions](docs/PERMISSIONS.md)
+
+## License
+
+[MIT](LICENSE)

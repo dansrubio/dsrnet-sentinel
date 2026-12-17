@@ -1,0 +1,31 @@
+# .golangci.yml
+# golangci-lint v2 configuration.
+# Run with "make lint"; format with "golangci-lint fmt".
+
+version: "2"
+
+run:
+  timeout: 5m
+
+linters:
+  default: none
+  enable:
+    - errcheck
+    - gosec
+    - govet
+    - ineffassign
+    - lll
+    - staticcheck
+    - unused
+  settings:
+    lll:
+      line-length: 120
+
+formatters:
+  enable:
+    - gofmt
+    - goimports
+  settings:
+    goimports:
+      local-prefixes:
+        - github.com/dansrubio/dsrnet-sentinel

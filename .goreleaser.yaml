@@ -1,0 +1,68 @@
+# .goreleaser.yaml
+# GoReleaser v2 configuration: binaries, archives, Linux packages, checksums.
+# Try it locally with "goreleaser release --snapshot --clean".
+
+version: 2
+
+project_name: dsrnet-sentinel
+
+builds:
+  - id: sentinel
+    main: ./modules/cmd/sentinel
+    binary: sentinel
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+  - id: sentineld
+    main: ./modules/cmd/sentineld
+    binary: sentineld
+    env:
+      - CGO_ENABLED=0
+    goos:
+      - linux
+      - windows
+    goarch:
+      - amd64
+      - arm64
+    flags:
+      - -trimpath
+    ldflags:
+      - -s -w -X main.version={{.Version}}
+
+archives:
+  - formats:
+      - tar.gz
+    format_overrides:
+      - goos: windows
+        formats:
+          - zip
+
+nfpms:
+  - package_name: dsrnet-sentinel
+    ids:
+      - sentinel
+      - sentineld
+    maintainer: dansrubio
+    description: Standalone network observability tool for Linux.
+    homepage: https://github.com/dansrubio/dsrnet-sentinel
+    license: MIT
+    formats:
+      - deb
+      - rpm
+      - apk
+      - archlinux
+
+checksum:
+  name_template: checksums.txt
+
+snapshot:
+  version_template: "{{ .Tag }}-next"
