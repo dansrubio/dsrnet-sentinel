@@ -1,6 +1,6 @@
 // modules/platform/registry_linux.go
 // Detect for Linux.
-// Used by modules/cmd; depends on platform_linux.go and stubs.go.
+// Used by modules/cmd; depends on platform_linux.go, stubs.go and the probe implementations.
 
 //go:build linux
 
@@ -21,5 +21,13 @@ func Detect(ctx context.Context) (Provider, error) {
 	if err != nil {
 		return Provider{}, fmt.Errorf("detect platform: %w", err)
 	}
-	return stubProvider(ErrNotImplemented, paths, linuxCapabilities(currentLinuxHost())), nil
+	caps := linuxCapabilities(currentLinuxHost())
+
+	// ARP, Notifier and ServiceMgr stay stubs until phases 8, 5 and 11.
+	p := stubProvider(ErrNotImplemented, paths, caps)
+	p.NetCounters = NewProcNetDevReader()
+	p.ICMP = NewICMPPinger(caps.ICMPRaw)
+	p.DNS = NewSystemDNS()
+	p.HTTP = NewHTTPClientProber()
+	return p, nil
 }

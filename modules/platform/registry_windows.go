@@ -1,6 +1,6 @@
 // modules/platform/registry_windows.go
 // Detect for Windows.
-// Used by modules/cmd; depends on platform_windows.go and stubs.go.
+// Used by modules/cmd; depends on platform_windows.go, stubs.go and the probe implementations.
 
 //go:build windows
 
@@ -21,5 +21,12 @@ func Detect(ctx context.Context) (Provider, error) {
 	if err != nil {
 		return Provider{}, fmt.Errorf("detect platform: %w", err)
 	}
-	return stubProvider(ErrNotSupported, paths, windowsCapabilities()), nil
+	// Traffic counters return ErrNotSupported until the Windows port phase.
+	// ARP, Notifier and ServiceMgr stay stubs.
+	p := stubProvider(ErrNotSupported, paths, windowsCapabilities())
+	p.NetCounters = NewProcNetDevReader()
+	p.ICMP = NewICMPPinger(false) // unprivileged is the safest choice on Windows
+	p.DNS = NewSystemDNS()
+	p.HTTP = NewHTTPClientProber()
+	return p, nil
 }

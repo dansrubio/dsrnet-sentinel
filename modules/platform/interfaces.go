@@ -34,6 +34,21 @@ type ICMPSender interface {
 	Ping(ctx context.Context, host string, count int) (domain.PingStats, error)
 }
 
+// DNS.
+
+// DNSResolver resolves host through resolver, or through the system resolver
+// when resolver is empty.
+type DNSResolver interface {
+	Lookup(ctx context.Context, host, resolver string) (domain.DNSResult, error)
+}
+
+// HTTP.
+
+// HTTPProber checks that url answers.
+type HTTPProber interface {
+	Probe(ctx context.Context, url string) (domain.HTTPResult, error)
+}
+
 // LAN discovery.
 
 // ARPScanner lists the devices reachable through an interface.

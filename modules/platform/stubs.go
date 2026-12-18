@@ -18,6 +18,8 @@ const appDir = "dsrnet-sentinel"
 type (
 	stubNetCounters struct{ err error }
 	stubICMP        struct{ err error }
+	stubDNS         struct{ err error }
+	stubHTTP        struct{ err error }
 	stubARP         struct{ err error }
 	stubNotifier    struct{ err error }
 	stubServiceMgr  struct{ err error }
@@ -29,6 +31,14 @@ func (s stubNetCounters) Read(context.Context) (map[string]domain.Counters, erro
 
 func (s stubICMP) Ping(_ context.Context, host string, _ int) (domain.PingStats, error) {
 	return domain.PingStats{}, fmt.Errorf("ping %s: %w", host, s.err)
+}
+
+func (s stubDNS) Lookup(_ context.Context, host, _ string) (domain.DNSResult, error) {
+	return domain.DNSResult{}, fmt.Errorf("lookup %s: %w", host, s.err)
+}
+
+func (s stubHTTP) Probe(_ context.Context, url string) (domain.HTTPResult, error) {
+	return domain.HTTPResult{}, fmt.Errorf("probe %s: %w", url, s.err)
 }
 
 func (s stubARP) Scan(_ context.Context, iface string) ([]domain.Device, error) {
@@ -56,6 +66,8 @@ func stubProvider(err error, paths Paths, caps Capabilities) Provider {
 	return Provider{
 		NetCounters: stubNetCounters{err},
 		ICMP:        stubICMP{err},
+		DNS:         stubDNS{err},
+		HTTP:        stubHTTP{err},
 		ARP:         stubARP{err},
 		Notifier:    stubNotifier{err},
 		ServiceMgr:  stubServiceMgr{err},

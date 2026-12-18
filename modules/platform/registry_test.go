@@ -59,10 +59,12 @@ func TestStubsReturnTheirError(t *testing.T) {
 
 	_, read := p.NetCounters.Read(ctx)
 	_, ping := p.ICMP.Ping(ctx, "host", 1)
+	_, lookup := p.DNS.Lookup(ctx, "host", "")
+	_, probe := p.HTTP.Probe(ctx, "http://host")
 	_, scan := p.ARP.Scan(ctx, "eth0")
 	_, status := p.ServiceMgr.Status(ctx)
 	errs := []error{
-		read, ping, scan, status,
+		read, ping, lookup, probe, scan, status,
 		p.Notifier.Send(ctx, domain.Event{}),
 		p.ServiceMgr.Install(ctx),
 		p.ServiceMgr.Uninstall(ctx),
