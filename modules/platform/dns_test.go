@@ -7,6 +7,7 @@ package platform
 import (
 	"context"
 	"errors"
+	"net"
 	"testing"
 	"time"
 )
@@ -33,17 +34,29 @@ func TestLookupLocalhost(t *testing.T) {
 	}
 }
 
+// blackhole returns the address of a local UDP socket that never answers. It
+// does not depend on the network, which may intercept DNS traffic.
+func blackhole(t *testing.T) string {
+	t.Helper()
+	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
+	if err != nil {
+		t.Skipf("cannot open a local UDP socket: %v", err)
+	}
+	t.Cleanup(func() { conn.Close() })
+	return conn.LocalAddr().String()
+}
+
 func TestLookupUnreachableResolver(t *testing.T) {
-	// 192.0.2.1 is TEST-NET-1: nothing answers there.
+	addr := blackhole(t)
 	r := NewSystemDNS(WithDNSTimeout(300 * time.Millisecond))
-	res, err := r.Lookup(context.Background(), "example.com", "192.0.2.1")
+	res, err := r.Lookup(context.Background(), "example.com", addr)
 	if err != nil {
 		t.Fatalf("a failed lookup must not be a Go error: %v", err)
 	}
 	if res.OK || res.Err == "" {
 		t.Errorf("result = %+v, want OK=false and Err set", res)
 	}
-	if res.Resolver != "192.0.2.1" || res.Host != "example.com" {
+	if res.Resolver != addr || res.Host != "example.com" {
 		t.Errorf("result = %+v", res)
 	}
 }
@@ -64,12 +77,13 @@ func TestLookupCanceledContext(t *testing.T) {
 }
 
 func TestLookupCanceledWhileWaiting(t *testing.T) {
+	addr := blackhole(t)
 	r := NewSystemDNS(WithDNSTimeout(5 * time.Second))
 	ctx, cancel := context.WithTimeout(context.Background(), 100*time.Millisecond)
 	defer cancel()
 
 	start := time.Now()
-	_, err := r.Lookup(ctx, "example.com", "192.0.2.1")
+	_, err := r.Lookup(ctx, "example.com", addr)
 	if !errors.Is(err, context.DeadlineExceeded) {
 		t.Fatalf("err = %v, want context.DeadlineExceeded", err)
 	}

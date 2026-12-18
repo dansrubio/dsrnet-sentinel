@@ -36,7 +36,9 @@ type ICMPPinger struct {
 // ICMPOption configures an ICMPPinger.
 type ICMPOption func(*ICMPPinger)
 
-// WithICMPTimeout sets how long a whole Ping call may run. The default is 3s.
+// WithICMPTimeout sets how long Ping waits for the last reply after it has sent
+// the last request. The requests themselves go out one per second, and that time
+// is added on top. The default is 3s.
 func WithICMPTimeout(d time.Duration) ICMPOption {
 	return func(p *ICMPPinger) { p.timeout = d }
 }
@@ -85,7 +87,9 @@ func (p *ICMPPinger) Ping(ctx context.Context, host string, count int) (domain.P
 		return domain.PingStats{Target: host, Method: p.method()}, p.wrapErr(host, err)
 	}
 	pinger.Count = count
-	pinger.Timeout = p.timeout
+	// pro-bing sends one request per Interval and its Timeout covers the whole
+	// run, so the time for the requests is added to the wait for the last reply.
+	pinger.Timeout = p.timeout + time.Duration(count-1)*pinger.Interval
 	pinger.SetPrivileged(p.privileged)
 
 	done := make(chan error, 1) // buffered: the goroutine never blocks after a cancel
