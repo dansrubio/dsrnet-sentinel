@@ -34,18 +34,6 @@ func TestLookupLocalhost(t *testing.T) {
 	}
 }
 
-// blackhole returns the address of a local UDP socket that never answers. It
-// does not depend on the network, which may intercept DNS traffic.
-func blackhole(t *testing.T) string {
-	t.Helper()
-	conn, err := net.ListenPacket("udp", "127.0.0.1:0")
-	if err != nil {
-		t.Skipf("cannot open a local UDP socket: %v", err)
-	}
-	t.Cleanup(func() { conn.Close() })
-	return conn.LocalAddr().String()
-}
-
 func TestLookupUnreachableResolver(t *testing.T) {
 	addr := blackhole(t)
 	r := NewSystemDNS(WithDNSTimeout(300 * time.Millisecond))
@@ -91,6 +79,7 @@ func TestLookupCanceledWhileWaiting(t *testing.T) {
 		t.Errorf("took %v, the cancel should return quickly", elapsed)
 	}
 }
+
 // blackhole returns the address of a local UDP socket that never answers. It
 // does not depend on the network, which may intercept DNS traffic.
 func blackhole(t *testing.T) string {
