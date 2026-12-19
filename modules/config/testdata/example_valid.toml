@@ -1,0 +1,81 @@
+# modules/config/testdata/example_valid.toml
+# Complete valid configuration with every section populated.
+# Used by the tests of modules/config.
+
+[daemon]
+sample_interval = "5s"
+probe_interval = "1m"
+retention_interval = "12h"
+log_level = "debug"
+
+[storage]
+path = "/var/lib/dsrnet-sentinel/telemetry.db"
+read_only = false
+
+[netdev]
+enabled = true
+exclude = ["eth99"]
+exclude_prefixes = ["lab"]
+
+[probe]
+enabled = true
+max_concurrency = 2
+
+[[probe.targets]]
+kind = "ping"
+address = "1.1.1.1"
+count = 5
+
+[[probe.targets]]
+kind = "ping"
+address = "8.8.8.8"
+
+[[probe.targets]]
+kind = "dns"
+address = "example.com"
+resolver = "9.9.9.9"
+
+[[probe.targets]]
+kind = "http"
+address = "https://example.com"
+
+[retention]
+metrics_max_age = "168h"
+events_max_age = "720h"
+batch_size = 1000
+
+[privacy]
+geo = false
+public_ip = false
+resolve_hostnames = true
+resolve_vendors = false
+
+[alerts]
+enabled = true
+cooldown = "10m"
+
+[[alerts.rules]]
+name = "internet-down"
+type = "internet_down"
+target = "1.1.1.1"
+failure_threshold = 3
+severity = "critical"
+notifiers = ["stdout"]
+
+[[alerts.rules]]
+name = "high-latency"
+type = "high_latency"
+target = "8.8.8.8"
+threshold_ms = 150
+duration = "2m"
+severity = "warning"
+cooldown = "15m"
+notifiers = ["stdout"]
+
+[alerts.notifiers.stdout]
+enabled = true
+
+[alerts.notifiers.webhook]
+enabled = false
+url = "https://example.com/hook"
+timeout = "3s"

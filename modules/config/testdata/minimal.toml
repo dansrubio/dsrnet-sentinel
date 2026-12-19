@@ -1,0 +1,6 @@
+# modules/config/testdata/minimal.toml
+# Smallest useful configuration: only the sample interval is set.
+# Used by the tests of modules/config to check that defaults fill the rest.
+
+[daemon]
+sample_interval = "1s"

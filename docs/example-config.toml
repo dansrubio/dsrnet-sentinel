@@ -1,0 +1,138 @@
+# docs/example-config.toml
+# Fully commented reference configuration for sentineld.
+# Copy it to ~/.config/dsrnet-sentinel/config.toml, or pass it with: sentineld --config <file>.
+
+# Every key is optional: a missing key keeps the default shown here. Unknown keys
+# are an error, so a typo never goes unnoticed. Durations are Go duration strings
+# such as "500ms", "30s", "5m" or "1h30m".
+
+[daemon]
+# How often the traffic counters of the network interfaces are read. Range: 0 < x <= 5m.
+sample_interval = "2s"
+# How often the probe targets (ping, dns, http) are run. Range: 0 < x <= 1h.
+probe_interval = "30s"
+# How often old metrics and closed events are deleted. Must be greater than 0.
+retention_interval = "6h"
+# Log verbosity: "debug", "info", "warn" or "error".
+log_level = "info"
+
+[storage]
+# Path of the SQLite database. When unset, it is telemetry.db in the data directory
+# (~/.local/share/dsrnet-sentinel/telemetry.db on Linux).
+# path = "/var/lib/dsrnet-sentinel/telemetry.db"
+# The daemon writes to the database, so this must stay false.
+read_only = false
+
+[netdev]
+# Sample the traffic of the network interfaces.
+enabled = true
+# Interfaces to ignore, by exact name. "lo" and virtual interfaces such as docker*,
+# veth*, br-*, wg*, tailscale*, tun*, tap*, virbr*, cni*, flannel*, calico* and
+# dummy* are always ignored; these lists add to that.
+exclude = []
+# Interfaces to ignore, by name prefix.
+exclude_prefixes = []
+
+[probe]
+# Run the probe targets below.
+enabled = true
+# How many probes run at the same time. At least 1.
+max_concurrency = 4
+
+# Targets. If this file has no [[probe.targets]] at all, the defaults are two pings
+# (1.1.1.1 and 8.8.8.8) and one DNS lookup (example.com). Listing targets here
+# replaces the defaults.
+
+# Ping: kind = "ping", address is a host name or IP address.
+# count is the number of echo requests per run (default 3).
+[[probe.targets]]
+kind = "ping"
+address = "1.1.1.1"
+count = 3
+
+[[probe.targets]]
+kind = "ping"
+address = "8.8.8.8"
+
+# DNS: kind = "dns", address is the name to look up.
+# resolver is optional: the server to ask, or the system resolver when unset.
+[[probe.targets]]
+kind = "dns"
+address = "example.com"
+
+# HTTP: kind = "http", address is a URL. Uncomment to use it.
+# [[probe.targets]]
+# kind = "http"
+# address = "https://example.com"
+
+[retention]
+# Metrics older than this are deleted.
+metrics_max_age = "720h" # 30 days
+# Closed events older than this are deleted. Open events are never deleted.
+events_max_age = "2160h" # 90 days
+# Rows deleted per transaction while pruning. At least 1.
+batch_size = 5000
+
+[privacy]
+# Opt-in features that reveal information. All are off by default.
+# Some of them are used by later versions; they are accepted here already.
+geo = false
+public_ip = false
+resolve_hostnames = false
+resolve_vendors = false
+
+[alerts]
+# Turn the alert engine on or off.
+enabled = true
+# Minimum time between two notifications of the same rule. A rule can set its own.
+# The cooldown limits notifications only: events are always stored. While a rule
+# keeps firing, a reminder is sent each time the cooldown passes.
+cooldown = "5m"
+
+# Rule types in this version: internet_down, high_latency, dns_failure.
+# severity is one of "info", "warning", "error" or "critical".
+# notifiers lists the notifiers below that receive the alert; each must be enabled.
+
+# internet_down: the ping to target fails (no answer, or 100% loss) for
+# failure_threshold evaluations in a row. The event is closed by the first
+# evaluation that finds the target reachable again.
+[[alerts.rules]]
+name = "internet-down"
+type = "internet_down"
+target = "1.1.1.1"
+failure_threshold = 3
+severity = "critical"
+notifiers = ["stdout"]
+
+# high_latency: the mean round trip time to target stays above threshold_ms for at
+# least duration.
+[[alerts.rules]]
+name = "high-latency"
+type = "high_latency"
+target = "8.8.8.8"
+threshold_ms = 150
+duration = "2m"
+severity = "warning"
+cooldown = "15m" # overrides [alerts].cooldown for this rule
+notifiers = ["stdout"]
+
+# dns_failure: the lookup of host fails for failure_threshold evaluations in a row.
+# Uncomment to use it. host must be the address of a dns probe target.
+# [[alerts.rules]]
+# name = "dns-failure"
+# type = "dns_failure"
+# host = "example.com"
+# failure_threshold = 3
+# severity = "error"
+# notifiers = ["stdout"]
+
+[alerts.notifiers.stdout]
+# Print each alert as one JSON line on the standard output of sentineld.
+enabled = true
+
+[alerts.notifiers.webhook]
+# POST each alert as JSON to url. Treat the URL as a secret: it is never logged.
+enabled = false
+url = "https://example.com/hook"
+# Give up on a request after this time.
+timeout = "5s"

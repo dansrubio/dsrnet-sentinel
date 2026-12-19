@@ -7,6 +7,7 @@ module github.com/dansrubio/dsrnet-sentinel
 go 1.26.0
 
 require (
+	github.com/BurntSushi/toml v1.5.0
 	github.com/prometheus-community/pro-bing v0.9.1
 	modernc.org/sqlite v1.64.0
 )

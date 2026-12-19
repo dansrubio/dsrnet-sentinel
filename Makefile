@@ -10,7 +10,7 @@ else
 EXT :=
 endif
 
-.PHONY: build test vet lint headers clean
+.PHONY: build test vet lint headers run-daemon clean
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/sentinel$(EXT) ./modules/cmd/sentinel
@@ -28,6 +28,9 @@ lint:
 
 headers:
 	./scripts/check_headers.sh
+
+run-daemon: build
+	./dist/sentineld --foreground --config docs/example-config.toml
 
 clean:
 	rm -rf dist/
