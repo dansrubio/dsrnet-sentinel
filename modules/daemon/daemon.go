@@ -1,7 +1,7 @@
 // modules/daemon/daemon.go
 // Daemon: runs the samplers on timers, writes their metrics, feeds the alert sink and prunes old data.
 // Used by modules/cmd/sentineld; depends on modules/config, modules/domain, modules/platform, modules/store,
-// modules/netdev and modules/probe. It does not import modules/alerts.
+// modules/netdev, modules/probe, modules/devices and modules/geo. It does not import modules/alerts.
 
 // Package daemon orchestrates sentineld: it owns the sampling loops and is the
 // single writer of metrics to the store.
@@ -16,7 +16,9 @@ import (
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/config"
+	"github.com/dansrubio/dsrnet-sentinel/modules/devices"
 	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
+	"github.com/dansrubio/dsrnet-sentinel/modules/geo"
 	"github.com/dansrubio/dsrnet-sentinel/modules/netdev"
 	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
 	"github.com/dansrubio/dsrnet-sentinel/modules/probe"
@@ -37,12 +39,14 @@ const alertCloseTimeout = 5 * time.Second
 type Options struct {
 	Config      config.Config
 	Logger      *slog.Logger
-	Clock       func() time.Time     // default time.Now; also the clock of both samplers
+	Clock       func() time.Time     // default time.Now; also the clock of all samplers
 	Store       *store.Store         // required; opened by the caller, who also closes it
 	NetCounters platform.NetCounters // required if Config.Netdev.Enabled
 	ICMP        platform.ICMPSender  // required if the probe targets include ping
 	DNS         platform.DNSResolver // required if the probe targets include dns
 	HTTP        platform.HTTPProber  // required if the probe targets include http
+	ARPScanner  platform.ARPScanner  // required if Config.Lan.Enabled
+	GeoProvider geo.Provider         // required if Config.Privacy.Geo or Config.Privacy.PublicIP
 	AlertSink   AlertSink            // optional; nil = no alerts
 }
 
@@ -53,6 +57,8 @@ type Daemon struct {
 	writer *store.Writer
 	netdev *netdev.Sampler
 	probe  *probe.Sampler
+	lan    *devices.Sampler
+	geoSvc *geo.Service
 	alert  AlertSink
 	clock  func() time.Time
 	log    *slog.Logger
@@ -81,6 +87,12 @@ func New(opts Options) (*Daemon, error) {
 	targets, err := probeTargets(opts)
 	if err != nil {
 		return nil, err
+	}
+	if opts.Config.Lan.Enabled && opts.ARPScanner == nil {
+		return nil, errors.New("daemon: lan enabled but ARPScanner is nil")
+	}
+	if geoEnabled(opts.Config.Privacy) && opts.GeoProvider == nil {
+		return nil, errors.New("daemon: geo enabled but GeoProvider is nil")
 	}
 
 	writer, err := opts.Store.Writer()
@@ -111,7 +123,30 @@ func New(opts Options) (*Daemon, error) {
 			return nil, fmt.Errorf("daemon: probe sampler: %w", err)
 		}
 	}
+	if opts.Config.Lan.Enabled {
+		d.lan = devices.NewSampler(opts.ARPScanner,
+			devices.WithIface(opts.Config.Lan.Interface),
+			devices.WithResolveHostnames(opts.Config.Privacy.ResolveHostnames),
+			devices.WithResolveVendors(opts.Config.Privacy.ResolveVendors),
+			devices.WithClock(opts.Clock),
+		)
+	}
+	if geoEnabled(opts.Config.Privacy) {
+		d.geoSvc = geo.NewService(opts.GeoProvider,
+			geo.WithReader(opts.Store.Reader()),
+			geo.WithWriter(writer),
+			geo.WithAllowGeo(opts.Config.Privacy.Geo),
+			geo.WithCacheTTL(opts.Config.Geo.CacheTTL.Std()),
+			geo.WithClock(opts.Clock),
+		)
+	}
 	return d, nil
+}
+
+// geoEnabled reports whether any geo data may be looked up under the
+// configured privacy policy.
+func geoEnabled(p config.PrivacyConfig) bool {
+	return p.Geo || p.PublicIP
 }
 
 // probeTargets converts the configured targets and checks that the platform
@@ -171,6 +206,12 @@ func (d *Daemon) Run(ctx context.Context) error {
 	if d.probe != nil {
 		loops = append(loops, loop{"probe", cfg.ProbeInterval.Std(), d.probeOnce})
 	}
+	if d.lan != nil {
+		loops = append(loops, loop{"lan", d.opts.Config.Lan.ScanInterval.Std(), d.lanOnce})
+	}
+	if d.geoSvc != nil {
+		loops = append(loops, loop{"geo", d.opts.Config.Geo.RefreshInterval.Std(), d.geoOnce})
+	}
 	loops = append(loops, loop{"retention", cfg.RetentionInterval.Std(), d.retentionOnce})
 
 	var wg sync.WaitGroup
@@ -205,13 +246,13 @@ func (d *Daemon) runLoop(ctx context.Context, l loop) {
 	}
 }
 
-// RunOnce runs one sampling, one probing and one retention cycle, in that
-// order, and returns the first error.
+// RunOnce runs one sampling, one probing, one LAN scan, one geo lookup and
+// one retention cycle, in that order, and returns the first error.
 func (d *Daemon) RunOnce(ctx context.Context) error {
 	if d.isClosed() {
 		return ErrClosed
 	}
-	for _, job := range []func(context.Context) error{d.sampleOnce, d.probeOnce, d.retentionOnce} {
+	for _, job := range []func(context.Context) error{d.sampleOnce, d.probeOnce, d.lanOnce, d.geoOnce, d.retentionOnce} {
 		if err := job(ctx); err != nil {
 			return err
 		}
@@ -239,6 +280,121 @@ func (d *Daemon) probeOnce(ctx context.Context) error {
 		return d.fail(ctx, "probing failed", err)
 	}
 	return d.record(ctx, "probe", ms)
+}
+
+// lanOnce runs one LAN scan: it writes the device metrics and the
+// appeared/disappeared events to the store (discarding the IDs WriteEvent
+// assigns) and then feeds the alert sink, dispatching the events through
+// OnEvents when the sink implements EventAwareAlertSink. Sink errors are
+// logged and do not fail the cycle, mirroring record.
+func (d *Daemon) lanOnce(ctx context.Context) error {
+	if d.lan == nil {
+		return nil
+	}
+	ms, evs, err := d.lan.Sample(ctx)
+	if err != nil {
+		return d.fail(ctx, "lan sampling failed", err)
+	}
+	if len(ms) > 0 {
+		if _, err := d.writer.WriteMetrics(ctx, ms); err != nil {
+			return d.fail(ctx, "writing metrics failed", err)
+		}
+	}
+	for _, ev := range evs {
+		if _, err := d.writer.WriteEvent(ctx, ev); err != nil {
+			return d.fail(ctx, "writing event failed", err)
+		}
+	}
+	if d.alert != nil {
+		if err := d.alert.OnMetrics(ctx, ms); err != nil {
+			d.log.Warn("alert evaluation failed", "source", "lan", "error", err)
+		}
+		if ea, ok := d.alert.(EventAwareAlertSink); ok && len(evs) > 0 {
+			if err := ea.OnEvents(ctx, evs); err != nil {
+				d.log.Warn("alert engine OnEvents failed", "error", err)
+			}
+		}
+	}
+	d.log.Debug("lan scan done", "metrics", len(ms), "events", len(evs))
+	return nil
+}
+
+// geoOnce runs one geo lookup of the machine's public IP: it writes the geo
+// metrics, hands them to the alert sink, and, when the public IP changed
+// since the previous geo_info sample, writes a public_ip_changed event and
+// closes it in the same tick. Provider errors are non-fatal: they are logged
+// and the cycle ends successfully.
+func (d *Daemon) geoOnce(ctx context.Context) error {
+	if d.geoSvc == nil {
+		return nil
+	}
+	now := d.clock().UTC()
+	prev := d.latestGeoIP(ctx)
+	info, cached, err := d.geoSvc.Lookup(ctx, "")
+	if err != nil {
+		msg := "geo lookup failed"
+		if errors.Is(err, geo.ErrRateLimited) {
+			msg = "geo rate limited"
+		}
+		_ = d.fail(ctx, msg, err) // logged only; the cycle still succeeds
+		return nil
+	}
+	labels := domain.Labels{
+		"ip":           info.IP,
+		"country":      info.Country,
+		"country_code": info.CountryCode,
+		"city":         info.City,
+		"region":       info.Region,
+		"asn":          info.ASN,
+		"org":          info.Org,
+	}
+	ms := []domain.Metric{
+		{Timestamp: now, Source: "geo", Metric: "geo_info", Labels: labels, Value: 1},
+	}
+	if d.opts.Config.Privacy.Geo && (info.Latitude != 0 || info.Longitude != 0) {
+		ll := domain.Labels{"ip": info.IP}
+		ms = append(ms,
+			domain.Metric{Timestamp: now, Source: "geo", Metric: "geo_latitude", Labels: ll, Value: info.Latitude},
+			domain.Metric{Timestamp: now, Source: "geo", Metric: "geo_longitude", Labels: ll, Value: info.Longitude},
+		)
+	}
+	if _, err := d.writer.WriteMetrics(ctx, ms); err != nil {
+		return d.fail(ctx, "writing geo metrics failed", err)
+	}
+	if d.alert != nil {
+		if err := d.alert.OnMetrics(ctx, ms); err != nil {
+			d.log.Warn("alert evaluation failed", "source", "geo", "error", err)
+		}
+	}
+	if prev != "" && prev != info.IP {
+		ev, err := domain.NewEvent("public_ip_changed", domain.SeverityInfo, now,
+			domain.Labels{"old_ip": prev, "new_ip": info.IP},
+			map[string]any{"old_ip": prev, "new_ip": info.IP})
+		if err != nil {
+			return d.fail(ctx, "building public_ip_changed event failed", err)
+		}
+		id, err := d.writer.WriteEvent(ctx, ev)
+		if err != nil {
+			return d.fail(ctx, "writing event failed", err)
+		}
+		if err := d.writer.CloseEvent(ctx, id, now); err != nil {
+			d.log.Warn("closing public_ip_changed event failed", "error", err)
+		}
+	}
+	d.log.Debug("geo lookup done", "cached", cached, "ip", info.IP, "country", info.Country)
+	return nil
+}
+
+// latestGeoIP returns the ip label of the newest geo_info sample, or "" when
+// there is none (or it cannot be read).
+func (d *Daemon) latestGeoIP(ctx context.Context) string {
+	ms, err := d.store.Reader().LatestMetrics(ctx, store.MetricFilter{
+		Source: "geo", Metric: "geo_info", Desc: true, Limit: 1,
+	})
+	if err != nil || len(ms) == 0 {
+		return ""
+	}
+	return ms[0].Labels.Get("ip")
 }
 
 // record writes ms to the store and then hands them to the alert sink. A sink
@@ -270,6 +426,14 @@ func (d *Daemon) retentionOnce(ctx context.Context) error {
 		return d.fail(ctx, "retention failed", err)
 	}
 	d.log.Info("retention done", "metrics_deleted", stats.MetricsDeleted, "events_deleted", stats.EventsDeleted)
+	if d.geoSvc != nil {
+		n, err := d.writer.GeoCacheDeleteExpired(ctx, d.clock().UTC())
+		if err != nil {
+			d.log.Warn("geo cache prune failed", "error", err)
+		} else if n > 0 {
+			d.log.Debug("geo cache pruned", "deleted", n)
+		}
+	}
 	return nil
 }
 

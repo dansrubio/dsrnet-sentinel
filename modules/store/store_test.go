@@ -79,7 +79,7 @@ func TestOpenAppliesMigrations(t *testing.T) {
 	if s.Path() != path {
 		t.Errorf("Path() = %q, want %q", s.Path(), path)
 	}
-	for _, table := range []string{"schema_version", "metrics", "events"} {
+	for _, table := range []string{"schema_version", "metrics", "events", "geo_cache"} {
 		if !tableExists(t, s.db, table) {
 			t.Errorf("table %q does not exist after Open", table)
 		}

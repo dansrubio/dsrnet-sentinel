@@ -21,12 +21,13 @@ const (
 	RuleInternetDown RuleType = "internet_down"
 	RuleHighLatency  RuleType = "high_latency"
 	RuleDNSFailure   RuleType = "dns_failure"
+	RuleDeviceNew    RuleType = "device_new"
 )
 
 // Valid reports whether r is a rule type this version implements.
 func (r RuleType) Valid() bool {
 	switch r {
-	case RuleInternetDown, RuleHighLatency, RuleDNSFailure:
+	case RuleInternetDown, RuleHighLatency, RuleDNSFailure, RuleDeviceNew:
 		return true
 	}
 	return false
@@ -40,6 +41,7 @@ func (r RuleType) String() string { return string(r) }
 //	internet_down: Target, FailureThreshold
 //	dns_failure:   Host, FailureThreshold
 //	high_latency:  Target, ThresholdMS, Duration
+//	device_new:    no condition fields; fires on device_appeared events
 //
 // Cooldown is the minimum time between two notifications of the rule; 0 means
 // no limit. Notifiers are names that must exist in Options.Notifiers.
@@ -95,6 +97,14 @@ func (r Rule) Validate() error {
 		}
 		if r.Duration <= 0 {
 			return fail("duration %s must be greater than 0", r.Duration)
+		}
+	case RuleDeviceNew:
+		if r.Target != "" || r.Host != "" || r.FailureThreshold != 0 ||
+			r.ThresholdMS != 0 || r.Duration != 0 {
+			return fail("device_new rules accept only name, severity, cooldown, notifiers")
+		}
+		if len(r.Notifiers) == 0 {
+			return fail("device_new rules require at least one notifier")
 		}
 	}
 	if !r.Severity.Valid() {

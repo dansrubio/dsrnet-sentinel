@@ -401,7 +401,9 @@ func TestNewRejectsBadOptions(t *testing.T) {
 	notifiers := map[string]Notifier{"rec": &recorder{}}
 
 	badType := downRule(1)
-	badType.Type = "device_new"
+	badType.Type = "bogus"
+	badDeviceNew := downRule(1)
+	badDeviceNew.Type = RuleDeviceNew // device_new rejects Target/FailureThreshold
 	badThreshold := downRule(0)
 	unknownNotifier := downRule(1)
 	unknownNotifier.Notifiers = []string{"pager"}
@@ -416,6 +418,11 @@ func TestNewRejectsBadOptions(t *testing.T) {
 		{"no writer", Options{Logger: logger}, "writer is required"},
 		{"no logger", Options{Writer: w}, "logger is required"},
 		{"unknown rule type", Options{Writer: w, Logger: logger, Rules: []Rule{badType}}, "unsupported type"},
+		{
+			"device_new with target",
+			Options{Writer: w, Logger: logger, Notifiers: notifiers, Rules: []Rule{badDeviceNew}},
+			"device_new rules accept only",
+		},
 		{"bad threshold", Options{Writer: w, Logger: logger, Rules: []Rule{badThreshold}}, "failure threshold"},
 		{"bad severity", Options{Writer: w, Logger: logger, Rules: []Rule{badSeverity}}, "invalid severity"},
 		{
@@ -523,6 +530,105 @@ func TestCloseEndsOpenEventsAndIsIdempotent(t *testing.T) {
 	}
 	if err := h.feed(time.Second, pingDown("1.1.1.1")); !errors.Is(err, ErrClosed) {
 		t.Errorf("OnMetrics after Close = %v, want ErrClosed", err)
+	}
+}
+
+func deviceNewRule() Rule {
+	return Rule{
+		Name: "new-device", Type: RuleDeviceNew, Severity: domain.SeverityWarning,
+		Cooldown: 15 * time.Minute, Notifiers: []string{"rec"},
+	}
+}
+
+func appearedEvent(h *harness, mac string) domain.Event {
+	return domain.Event{
+		Type: "device_appeared", Severity: domain.SeverityInfo, StartedAt: h.clock.Now(),
+		Labels:  domain.Labels{"mac": mac, "ip": "192.168.1.50", "iface": "eth0"},
+		Payload: map[string]any{"mac": mac},
+	}
+}
+
+func TestDeviceNewFiresOnAppearedWithCooldown(t *testing.T) {
+	h := newHarness(t, []Rule{deviceNewRule()}, "rec")
+	ctx := context.Background()
+	ev := appearedEvent(h, "aa:bb:cc:dd:ee:50")
+
+	if err := h.eng.OnEvents(ctx, []domain.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes("rec") != 1 {
+		t.Fatalf("notes = %d, want 1", h.notes("rec"))
+	}
+	if got := h.rec["rec"].all()[0]; got.Labels.Get("mac") != "aa:bb:cc:dd:ee:50" {
+		t.Errorf("notified event = %+v, want the appeared event", got)
+	}
+	if n := len(h.events()); n != 0 {
+		t.Errorf("store events = %d, OnEvents must not write events", n)
+	}
+
+	// Inside the cooldown a second appeared event is not notified.
+	h.clock.Advance(time.Minute)
+	if err := h.eng.OnEvents(ctx, []domain.Event{appearedEvent(h, "aa:bb:cc:dd:ee:51")}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes("rec") != 1 {
+		t.Errorf("notes inside cooldown = %d, want 1", h.notes("rec"))
+	}
+
+	// After the cooldown it notifies again.
+	h.clock.Advance(15 * time.Minute)
+	if err := h.eng.OnEvents(ctx, []domain.Event{appearedEvent(h, "aa:bb:cc:dd:ee:52")}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes("rec") != 2 {
+		t.Errorf("notes after cooldown = %d, want 2", h.notes("rec"))
+	}
+}
+
+func TestDeviceNewIgnoresOtherEvents(t *testing.T) {
+	h := newHarness(t, []Rule{deviceNewRule()}, "rec")
+	ev := appearedEvent(h, "aa:bb:cc:dd:ee:50")
+	ev.Type = "device_disappeared"
+	if err := h.eng.OnEvents(context.Background(), []domain.Event{ev}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes("rec") != 0 {
+		t.Errorf("notes = %d, want 0 for device_disappeared", h.notes("rec"))
+	}
+}
+
+func TestDeviceNewSkippedInOnMetrics(t *testing.T) {
+	h := newHarness(t, []Rule{deviceNewRule(), downRule(1)}, "rec")
+	lanMetric := metric("lan", "device_present", domain.Labels{"mac": "aa:bb:cc:dd:ee:50"}, 1)
+	h.mustFeed(time.Second, lanMetric, pingDown("1.1.1.1"))
+	if h.notes("rec") != 1 {
+		t.Fatalf("notes = %d, want 1 from the internet_down rule only", h.notes("rec"))
+	}
+	if n := len(h.events()); n != 1 {
+		t.Fatalf("events = %d, want only the internet_down event", n)
+	}
+	if !strings.Contains(h.logs.String(), "skipping device_new rule in OnMetrics") {
+		t.Errorf("logs = %q, want the one-time skip message", h.logs.String())
+	}
+}
+
+func TestDeviceNewNotifierErrorStillCountsForCooldown(t *testing.T) {
+	h := newHarness(t, []Rule{deviceNewRule()}, "rec")
+	h.rec["rec"].err = errors.New("boom")
+	ctx := context.Background()
+
+	if err := h.eng.OnEvents(ctx, []domain.Event{appearedEvent(h, "aa:bb:cc:dd:ee:50")}); err != nil {
+		t.Fatalf("OnEvents = %v, want nil despite the notifier error", err)
+	}
+	if h.notes("rec") != 1 {
+		t.Fatalf("attempts = %d, want 1", h.notes("rec"))
+	}
+	h.clock.Advance(time.Minute)
+	if err := h.eng.OnEvents(ctx, []domain.Event{appearedEvent(h, "aa:bb:cc:dd:ee:51")}); err != nil {
+		t.Fatal(err)
+	}
+	if h.notes("rec") != 1 {
+		t.Errorf("attempts inside cooldown = %d, want 1 (failure counts as notified)", h.notes("rec"))
 	}
 }
 

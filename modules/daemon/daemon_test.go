@@ -1,6 +1,6 @@
 // modules/daemon/daemon_test.go
 // Tests for the daemon with a real SQLite store and fake platform interfaces.
-// Used by go test; depends on modules/config, modules/domain, modules/platform and modules/store.
+// Used by go test; depends on modules/config, modules/domain, modules/geo, modules/platform and modules/store.
 
 package daemon
 
@@ -18,6 +18,7 @@ import (
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/config"
 	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
+	"github.com/dansrubio/dsrnet-sentinel/modules/geo"
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
 
@@ -68,6 +69,53 @@ func (s *fakeSink) batches() [][]domain.Metric {
 	return slices.Clone(s.calls)
 }
 
+// fakeARPScanner returns a programmed sequence of scans, one per call; the
+// last scan repeats once the sequence is exhausted.
+type fakeARPScanner struct {
+	mu    sync.Mutex
+	scans [][]domain.Device
+	err   error
+	calls int
+}
+
+func (f *fakeARPScanner) Scan(context.Context, string) ([]domain.Device, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.err != nil {
+		return nil, f.err
+	}
+	if len(f.scans) == 0 {
+		return nil, nil
+	}
+	i := f.calls
+	f.calls++
+	if i >= len(f.scans) {
+		i = len(f.scans) - 1
+	}
+	return slices.Clone(f.scans[i]), nil
+}
+
+// fakeEventSink records the event batches handed to OnEvents.
+type fakeEventSink struct {
+	*fakeSink
+	mu        sync.Mutex
+	eventSets [][]domain.Event
+	err       error
+}
+
+func (s *fakeEventSink) OnEvents(_ context.Context, evs []domain.Event) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.eventSets = append(s.eventSets, slices.Clone(evs))
+	return s.err
+}
+
+func (s *fakeEventSink) events() [][]domain.Event {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return slices.Clone(s.eventSets)
+}
+
 // closerSink is a sink that also has a Close method.
 type closerSink struct {
 	*fakeSink
@@ -115,6 +163,7 @@ func openStore(t *testing.T) *store.Store {
 func netdevConfig() config.Config {
 	cfg := config.Default()
 	cfg.Probe.Enabled = false
+	cfg.Lan.Enabled = false
 	return cfg
 }
 
@@ -122,8 +171,83 @@ func netdevConfig() config.Config {
 func probeConfig() config.Config {
 	cfg := config.Default()
 	cfg.Netdev.Enabled = false
+	cfg.Lan.Enabled = false
 	cfg.Probe.Targets = []config.ProbeTarget{{Kind: config.KindPing, Address: "1.1.1.1", Count: 3}}
 	return cfg
+}
+
+// lanConfig enables only the LAN scanner.
+func lanConfig() config.Config {
+	cfg := config.Default()
+	cfg.Netdev.Enabled = false
+	cfg.Probe.Enabled = false
+	cfg.Lan.Enabled = true
+	return cfg
+}
+
+// geoConfig enables only the geo sampler, with a short cache TTL so tests can
+// expire the cached entry by advancing the clock.
+func geoConfig() config.Config {
+	cfg := config.Default()
+	cfg.Netdev.Enabled = false
+	cfg.Probe.Enabled = false
+	cfg.Lan.Enabled = false
+	cfg.Privacy.PublicIP = true
+	cfg.Geo.CacheTTL = config.Duration(10 * time.Minute)
+	return cfg
+}
+
+type fakeGeoProvider struct {
+	mu    sync.Mutex
+	info  geo.GeoInfo
+	err   error
+	calls int
+}
+
+func (f *fakeGeoProvider) Lookup(_ context.Context, _ string) (geo.GeoInfo, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.calls++
+	return f.info, f.err
+}
+
+func (f *fakeGeoProvider) set(info geo.GeoInfo) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.info = info
+	f.err = nil
+}
+
+func (f *fakeGeoProvider) callCount() int {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return f.calls
+}
+
+func geoInfo(ip string) geo.GeoInfo {
+	return geo.GeoInfo{
+		Success: true, IP: ip, Country: "United States", CountryCode: "US",
+		City: "Mountain View", Region: "California", ASN: "AS15169", Org: "Google LLC",
+		Latitude: 37.386, Longitude: -122.0838,
+	}
+}
+
+func geoOptions(t *testing.T, cfg config.Config, prov *fakeGeoProvider) (Options, *testClock) {
+	t.Helper()
+	opts := baseOptions(t, cfg)
+	clock := newClock()
+	opts.Clock = clock.Now
+	opts.GeoProvider = prov
+	return opts, clock
+}
+
+func geoEvents(t *testing.T, st *store.Store) []domain.Event {
+	t.Helper()
+	evs, err := st.Reader().Events(context.Background(), store.EventFilter{Type: "public_ip_changed"})
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	return evs
 }
 
 func baseOptions(t *testing.T, cfg config.Config) Options {
@@ -343,6 +467,7 @@ func TestCloseWithoutSink(t *testing.T) {
 func TestNewRejectsMissingDependencies(t *testing.T) {
 	multi := config.Default()
 	multi.Netdev.Enabled = false
+	multi.Lan.Enabled = false
 	multi.Probe.Targets = []config.ProbeTarget{
 		{Kind: config.KindPing, Address: "1.1.1.1"},
 		{Kind: config.KindDNS, Address: "example.com"},
@@ -411,5 +536,258 @@ func TestNewRejectsReadOnlyStore(t *testing.T) {
 	opts.Store = ro
 	if _, err := New(opts); !errors.Is(err, store.ErrReadOnly) {
 		t.Errorf("New = %v, want store.ErrReadOnly", err)
+	}
+}
+
+var (
+	lanDevA = domain.Device{IP: "192.168.1.10", MAC: "aa:bb:cc:dd:ee:0a", Iface: "eth0"}
+	lanDevB = domain.Device{IP: "192.168.1.11", MAC: "aa:bb:cc:dd:ee:0b", Iface: "eth0"}
+)
+
+func lanEvents(t *testing.T, st *store.Store) []domain.Event {
+	t.Helper()
+	evs, err := st.Reader().Events(context.Background(), store.EventFilter{})
+	if err != nil {
+		t.Fatalf("Events: %v", err)
+	}
+	return evs
+}
+
+func TestLanFirstScanWritesMetricsWithoutEvents(t *testing.T) {
+	opts := baseOptions(t, lanConfig())
+	opts.ARPScanner = &fakeARPScanner{scans: [][]domain.Device{{lanDevA}}}
+	opts.Clock = newClock().Now
+	d := newDaemon(t, opts)
+	if d.lan == nil {
+		t.Fatal("lan sampler is nil, want one built")
+	}
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	present := latest(t, opts.Store, "lan", "device_present")
+	if len(present) != 1 || present[0].Value != 1 || present[0].Labels.Get("mac") != lanDevA.MAC {
+		t.Errorf("device_present = %+v, want one sample of 1 for %s", present, lanDevA.MAC)
+	}
+	count := latest(t, opts.Store, "lan", "device_count")
+	if len(count) != 1 || count[0].Value != 1 {
+		t.Errorf("device_count = %+v, want one sample of 1", count)
+	}
+	if evs := lanEvents(t, opts.Store); len(evs) != 0 {
+		t.Errorf("events after the first scan = %+v, want none (first-scan suppression)", evs)
+	}
+}
+
+func TestLanAppearedEventStoredAndDispatched(t *testing.T) {
+	opts := baseOptions(t, lanConfig())
+	sink := &fakeEventSink{fakeSink: &fakeSink{}}
+	opts.AlertSink = sink
+	opts.ARPScanner = &fakeARPScanner{scans: [][]domain.Device{{lanDevA}, {lanDevA, lanDevB}}}
+	clock := newClock()
+	opts.Clock = clock.Now
+	d := newDaemon(t, opts)
+	ctx := context.Background()
+
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("first RunOnce: %v", err)
+	}
+	if sets := sink.events(); len(sets) != 0 {
+		t.Fatalf("OnEvents calls after the first scan = %d, want 0", len(sets))
+	}
+	clock.Advance(time.Minute)
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("second RunOnce: %v", err)
+	}
+	evs := lanEvents(t, opts.Store)
+	if len(evs) != 1 || evs[0].Type != "device_appeared" || evs[0].Labels.Get("mac") != lanDevB.MAC {
+		t.Fatalf("stored events = %+v, want one device_appeared for %s", evs, lanDevB.MAC)
+	}
+	if present := latest(t, opts.Store, "lan", "device_present"); len(present) != 3 {
+		t.Errorf("device_present samples = %d, want 3 (1 + 2)", len(present))
+	}
+	sets := sink.events()
+	if len(sets) != 1 || len(sets[0]) != 1 || sets[0][0].Labels.Get("mac") != lanDevB.MAC {
+		t.Errorf("OnEvents sets = %+v, want one batch with the appeared event", sets)
+	}
+}
+
+func TestLanWithPlainSinkStoresEventWithoutDispatch(t *testing.T) {
+	opts := baseOptions(t, lanConfig())
+	sink := &fakeSink{}
+	opts.AlertSink = sink
+	opts.ARPScanner = &fakeARPScanner{scans: [][]domain.Device{{lanDevA}, {lanDevA, lanDevB}}}
+	clock := newClock()
+	opts.Clock = clock.Now
+	d := newDaemon(t, opts)
+	ctx := context.Background()
+
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("first RunOnce: %v", err)
+	}
+	clock.Advance(time.Minute)
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("second RunOnce: %v", err)
+	}
+	evs := lanEvents(t, opts.Store)
+	if len(evs) != 1 || evs[0].Type != "device_appeared" {
+		t.Errorf("stored events = %+v, want one device_appeared", evs)
+	}
+	if batches := sink.batches(); len(batches) != 2 {
+		t.Errorf("OnMetrics batches = %d, want 2 (one per scan)", len(batches))
+	}
+}
+
+func TestNewRejectsLanWithoutARPScanner(t *testing.T) {
+	opts := baseOptions(t, lanConfig())
+	if _, err := New(opts); err == nil || !strings.Contains(err.Error(), "lan enabled but ARPScanner is nil") {
+		t.Errorf("New = %v, want the ARPScanner error", err)
+	}
+}
+
+func TestLanDisabledNeverScans(t *testing.T) {
+	opts := baseOptions(t, netdevConfig())
+	opts.ARPScanner = &fakeARPScanner{err: errors.New("must not be called")}
+	d := newDaemon(t, opts)
+	if d.lan != nil {
+		t.Fatal("lan sampler built despite [lan] being disabled")
+	}
+	if err := d.lanOnce(context.Background()); err != nil {
+		t.Errorf("lanOnce with LAN disabled = %v, want nil", err)
+	}
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if got := latest(t, opts.Store, "lan", "device_present"); len(got) != 0 {
+		t.Errorf("lan metrics = %+v, want none", got)
+	}
+}
+
+func TestGeoFirstLookupWritesMetricsWithoutEvent(t *testing.T) {
+	prov := &fakeGeoProvider{info: geoInfo("203.0.113.7")}
+	opts, _ := geoOptions(t, geoConfig(), prov)
+	d := newDaemon(t, opts)
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	got := latest(t, opts.Store, "geo", "geo_info")
+	if len(got) != 1 {
+		t.Fatalf("geo_info = %+v, want one sample", got)
+	}
+	if ip := got[0].Labels.Get("ip"); ip != "203.0.113.7" {
+		t.Errorf("ip label = %q, want 203.0.113.7", ip)
+	}
+	if asn := got[0].Labels.Get("asn"); asn != "AS15169" {
+		t.Errorf("asn label = %q, want AS15169", asn)
+	}
+	if country := got[0].Labels.Get("country"); country != "" {
+		t.Errorf("country label = %q, want empty with privacy.geo off", country)
+	}
+	if got := latest(t, opts.Store, "geo", "geo_latitude"); len(got) != 0 {
+		t.Errorf("geo_latitude = %+v, want none with privacy.geo off", got)
+	}
+	if evs := geoEvents(t, opts.Store); len(evs) != 0 {
+		t.Errorf("public_ip_changed events = %+v, want none on the first lookup", evs)
+	}
+}
+
+func TestGeoPublicIPChangedEvent(t *testing.T) {
+	prov := &fakeGeoProvider{info: geoInfo("203.0.113.7")}
+	opts, clock := geoOptions(t, geoConfig(), prov)
+	d := newDaemon(t, opts)
+	ctx := context.Background()
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("first RunOnce: %v", err)
+	}
+	prov.set(geoInfo("203.0.113.9"))
+	clock.Advance(11 * time.Minute) // expire the cached entry (TTL 10m)
+	if err := d.RunOnce(ctx); err != nil {
+		t.Fatalf("second RunOnce: %v", err)
+	}
+	if calls := prov.callCount(); calls != 2 {
+		t.Errorf("provider calls = %d, want 2", calls)
+	}
+	evs := geoEvents(t, opts.Store)
+	if len(evs) != 1 {
+		t.Fatalf("public_ip_changed events = %+v, want one", evs)
+	}
+	if old, newIP := evs[0].Labels.Get("old_ip"), evs[0].Labels.Get("new_ip"); old != "203.0.113.7" || newIP != "203.0.113.9" {
+		t.Errorf("event labels old_ip=%q new_ip=%q, want 203.0.113.7 -> 203.0.113.9", old, newIP)
+	}
+	if evs[0].EndedAt == nil {
+		t.Error("public_ip_changed event is still open, want it closed in the same tick")
+	}
+	found := false
+	for _, m := range latest(t, opts.Store, "geo", "geo_info") {
+		if m.Labels.Get("ip") == "203.0.113.9" {
+			found = true
+		}
+	}
+	if !found {
+		t.Error("no geo_info sample with the new ip 203.0.113.9")
+	}
+}
+
+func TestGeoEnabledWritesCoordinates(t *testing.T) {
+	cfg := geoConfig()
+	cfg.Privacy.Geo = true
+	prov := &fakeGeoProvider{info: geoInfo("203.0.113.7")}
+	opts, _ := geoOptions(t, cfg, prov)
+	d := newDaemon(t, opts)
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	got := latest(t, opts.Store, "geo", "geo_info")
+	if len(got) != 1 || got[0].Labels.Get("country") != "United States" {
+		t.Fatalf("geo_info = %+v, want one sample with country United States", got)
+	}
+	if lat := latest(t, opts.Store, "geo", "geo_latitude"); len(lat) != 1 || lat[0].Value != 37.386 {
+		t.Errorf("geo_latitude = %+v, want one sample of 37.386", lat)
+	}
+	if lon := latest(t, opts.Store, "geo", "geo_longitude"); len(lon) != 1 || lon[0].Value != -122.0838 {
+		t.Errorf("geo_longitude = %+v, want one sample of -122.0838", lon)
+	}
+}
+
+func TestGeoLookupErrorIsNonFatal(t *testing.T) {
+	prov := &fakeGeoProvider{err: errors.New("boom")}
+	opts, _ := geoOptions(t, geoConfig(), prov)
+	d := newDaemon(t, opts)
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce with a failing provider = %v, want nil", err)
+	}
+	if got := latest(t, opts.Store, "geo", "geo_info"); len(got) != 0 {
+		t.Errorf("geo_info = %+v, want none", got)
+	}
+	if evs := geoEvents(t, opts.Store); len(evs) != 0 {
+		t.Errorf("public_ip_changed events = %+v, want none", evs)
+	}
+}
+
+func TestNewRejectsGeoWithoutProvider(t *testing.T) {
+	opts := baseOptions(t, geoConfig())
+	if _, err := New(opts); err == nil || !strings.Contains(err.Error(), "geo enabled but GeoProvider is nil") {
+		t.Errorf("New = %v, want the GeoProvider error", err)
+	}
+}
+
+func TestGeoDisabledNeverLooksUp(t *testing.T) {
+	cfg := geoConfig()
+	cfg.Privacy.PublicIP = false // both privacy flags off
+	prov := &fakeGeoProvider{err: errors.New("must not be called")}
+	opts, _ := geoOptions(t, cfg, prov)
+	d := newDaemon(t, opts)
+	if d.geoSvc != nil {
+		t.Fatal("geo service built despite geo and public_ip being disabled")
+	}
+	if err := d.geoOnce(context.Background()); err != nil {
+		t.Errorf("geoOnce with geo disabled = %v, want nil", err)
+	}
+	if err := d.RunOnce(context.Background()); err != nil {
+		t.Fatalf("RunOnce: %v", err)
+	}
+	if calls := prov.callCount(); calls != 0 {
+		t.Errorf("provider calls = %d, want 0", calls)
+	}
+	if got := latest(t, opts.Store, "geo", "geo_info"); len(got) != 0 {
+		t.Errorf("geo metrics = %+v, want none", got)
 	}
 }

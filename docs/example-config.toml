@@ -65,6 +65,24 @@ address = "example.com"
 # kind = "http"
 # address = "https://example.com"
 
+[lan]
+# Discover devices on the local network (ARP scan) and store a presence sample
+# per device. See docs/LAN.md. Range for scan_interval: 0 < x <= 1h.
+enabled = true
+scan_interval = "60s"
+# interface = "eth0" # uncomment to scan only this interface (empty = all)
+
+[geo]
+# Geolocation of the public IP, via the ipwho.is API. The daemon only looks it
+# up when privacy.geo or privacy.public_ip is on (see [privacy] below); lookup
+# results are cached in the store and redacted there according to those flags.
+# See docs/PRIVACY.md. Ranges: refresh_interval 0 < x <= 24h, timeout 0 < x <= 30s.
+refresh_interval = "6h"
+cache_ttl = "12h"
+timeout = "5s"
+provider = "ipwho.is"
+# base_url = "https://ipwho.is" # uncomment to override the provider endpoint
+
 [retention]
 # Metrics older than this are deleted.
 metrics_max_age = "720h" # 30 days
@@ -75,7 +93,12 @@ batch_size = 5000
 
 [privacy]
 # Opt-in features that reveal information. All are off by default.
-# Some of them are used by later versions; they are accepted here already.
+# public_ip on: the daemon looks up the public IP and stores its ASN and
+# organisation only. geo on (implies the same lookup): it also keeps the city,
+# region, country and coordinates. Redaction happens BEFORE anything is cached
+# or stored, so turning geo off later never leaves location data behind.
+# resolve_hostnames and resolve_vendors affect LAN discovery: when on, the
+# daemon resolves device IPs to names and keeps vendor strings from the scan.
 geo = false
 public_ip = false
 resolve_hostnames = false
@@ -89,7 +112,7 @@ enabled = true
 # keeps firing, a reminder is sent each time the cooldown passes.
 cooldown = "5m"
 
-# Rule types in this version: internet_down, high_latency, dns_failure.
+# Rule types in this version: internet_down, high_latency, dns_failure, device_new.
 # severity is one of "info", "warning", "error" or "critical".
 # notifiers lists the notifiers below that receive the alert; each must be enabled.
 
@@ -125,6 +148,18 @@ notifiers = ["stdout"]
 # failure_threshold = 3
 # severity = "error"
 # notifiers = ["stdout"]
+
+# device_new: a device that was not in the previous LAN scan appears. It takes
+# only name, severity, cooldown and notifiers. The first scan after a daemon
+# start never fires (there is no previous scan to compare with), the cooldown
+# is per rule (not per device), and seen devices are not remembered across
+# restarts. See docs/LAN.md.
+[[alerts.rules]]
+name = "new-device"
+type = "device_new"
+severity = "warning"
+cooldown = "15m" # overrides [alerts].cooldown for this rule
+notifiers = ["stdout"]
 
 [alerts.notifiers.stdout]
 # Print each alert as one JSON line on the standard output of sentineld.

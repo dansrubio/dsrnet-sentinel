@@ -61,6 +61,7 @@ const (
 	RuleInternetDown = "internet_down"
 	RuleHighLatency  = "high_latency"
 	RuleDNSFailure   = "dns_failure"
+	RuleDeviceNew    = "device_new"
 )
 
 // Names of the notifiers a rule can reference.
@@ -70,10 +71,20 @@ const (
 )
 
 const (
-	defaultPingCount = 3
-	maxSampleEvery   = 5 * time.Minute
-	maxProbeEvery    = time.Hour
+	defaultPingCount     = 3
+	maxSampleEvery       = 5 * time.Minute
+	maxProbeEvery        = time.Hour
+	maxLanScanInterval   = time.Hour
+	defaultLanScanPeriod = time.Minute
+	maxGeoRefreshEvery   = 24 * time.Hour
+	maxGeoTimeout        = 30 * time.Second
+	defaultGeoRefresh    = 6 * time.Hour
+	defaultGeoCacheTTL   = 12 * time.Hour
+	defaultGeoTimeout    = 5 * time.Second
 )
+
+// GeoProviderIPWhoIs is the only geolocation provider this build ships.
+const GeoProviderIPWhoIs = "ipwho.is"
 
 // Config is the whole configuration of sentineld.
 type Config struct {
@@ -81,6 +92,8 @@ type Config struct {
 	Storage   StorageConfig   `toml:"storage"`
 	Netdev    NetdevConfig    `toml:"netdev"`
 	Probe     ProbeConfig     `toml:"probe"`
+	Lan       LanConfig       `toml:"lan"`
+	Geo       GeoConfig       `toml:"geo"`
 	Retention RetentionConfig `toml:"retention"`
 	Privacy   PrivacyConfig   `toml:"privacy"`
 	Alerts    AlertsConfig    `toml:"alerts"`
@@ -120,6 +133,23 @@ type ProbeTarget struct {
 	Address  string `toml:"address"`
 	Resolver string `toml:"resolver"`
 	Count    int    `toml:"count"`
+}
+
+// LanConfig configures LAN discovery through the ARP scanner.
+type LanConfig struct {
+	Enabled      bool     `toml:"enabled"`
+	ScanInterval Duration `toml:"scan_interval"`
+	Interface    string   `toml:"interface"`
+}
+
+// GeoConfig configures the optional geolocation and public-IP lookup. It only
+// runs when privacy.public_ip or privacy.geo is enabled.
+type GeoConfig struct {
+	RefreshInterval Duration `toml:"refresh_interval"`
+	CacheTTL        Duration `toml:"cache_ttl"`
+	Timeout         Duration `toml:"timeout"`
+	Provider        string   `toml:"provider"`
+	BaseURL         string   `toml:"base_url"`
 }
 
 // RetentionConfig says how long data is kept.
@@ -207,6 +237,13 @@ func base() Config {
 		},
 		Netdev: NetdevConfig{Enabled: true},
 		Probe:  ProbeConfig{Enabled: true, MaxConcurrency: 4},
+		Lan:    LanConfig{Enabled: true, ScanInterval: Duration(defaultLanScanPeriod)},
+		Geo: GeoConfig{
+			RefreshInterval: Duration(defaultGeoRefresh),
+			CacheTTL:        Duration(defaultGeoCacheTTL),
+			Timeout:         Duration(defaultGeoTimeout),
+			Provider:        GeoProviderIPWhoIs,
+		},
 		Retention: RetentionConfig{
 			MetricsMaxAge: Duration(30 * 24 * time.Hour),
 			EventsMaxAge:  Duration(90 * 24 * time.Hour),
@@ -271,6 +308,16 @@ func (c *Config) applyDefaults(md toml.MetaData) {
 	if !md.IsDefined("probe", "targets") {
 		c.Probe.Targets = defaultTargets()
 	}
+	// LAN discovery is on unless the file says enabled = false. Decoding over
+	// base() already keeps an explicit false; this restates the default.
+	if !md.IsDefined("lan", "enabled") {
+		c.Lan.Enabled = true
+	}
+	// The geo provider default is restated the same way: a file that omits it
+	// keeps ipwho.is, and an explicit empty value is normalized by Validate.
+	if !md.IsDefined("geo", "provider") {
+		c.Geo.Provider = GeoProviderIPWhoIs
+	}
 	for i := range c.Probe.Targets {
 		if t := &c.Probe.Targets[i]; t.Kind == KindPing && t.Count == 0 {
 			t.Count = defaultPingCount
@@ -315,7 +362,8 @@ func errf(field, format string, args ...any) error {
 // "config: <section>.<field>: <reason>".
 func (c Config) Validate() error {
 	for _, check := range []func() error{
-		c.validateDaemon, c.validateStorage, c.validateProbe, c.validateRetention, c.validateAlerts,
+		c.validateDaemon, c.validateStorage, c.validateProbe, c.validateLan, c.validateGeo,
+		c.validateRetention, c.validateAlerts,
 	} {
 		if err := check(); err != nil {
 			return err
@@ -376,6 +424,36 @@ func (c Config) validateProbe() error {
 		if t.Count != 0 && t.Kind != KindPing {
 			return errf(field+".count", "is only valid when kind is %q", KindPing)
 		}
+	}
+	return nil
+}
+
+func (c Config) validateLan() error {
+	l := c.Lan
+	if l.ScanInterval.Std() <= 0 || l.ScanInterval.Std() > maxLanScanInterval {
+		return errf("lan.scan_interval", "%s must be greater than 0 and at most %s",
+			l.ScanInterval, maxLanScanInterval)
+	}
+	return nil
+}
+
+func (c Config) validateGeo() error {
+	g := c.Geo
+	if g.RefreshInterval.Std() <= 0 || g.RefreshInterval.Std() > maxGeoRefreshEvery {
+		return errf("geo.refresh_interval", "%s must be greater than 0 and at most %s",
+			g.RefreshInterval, maxGeoRefreshEvery)
+	}
+	if g.CacheTTL.Std() <= 0 {
+		return errf("geo.cache_ttl", "%s must be greater than 0", g.CacheTTL)
+	}
+	if g.Timeout.Std() <= 0 || g.Timeout.Std() > maxGeoTimeout {
+		return errf("geo.timeout", "%s must be greater than 0 and at most %s",
+			g.Timeout, maxGeoTimeout)
+	}
+	switch g.Provider {
+	case "", GeoProviderIPWhoIs:
+	default:
+		return errf("geo.provider", "%q is not one of %s", g.Provider, GeoProviderIPWhoIs)
 	}
 	return nil
 }
@@ -451,9 +529,18 @@ func (c Config) validateRule(field string, r AlertRule) error {
 		if r.Duration.Std() <= 0 {
 			return errf(field+".duration", "%s must be greater than 0", r.Duration)
 		}
+	case RuleDeviceNew:
+		if r.Target != "" || r.Host != "" || r.FailureThreshold != 0 ||
+			r.ThresholdMS != 0 || r.Duration.Std() != 0 {
+			return errf(field+".type",
+				"device_new rules accept only name, severity, cooldown, notifiers")
+		}
+		if len(r.Notifiers) == 0 {
+			return errf(field+".notifiers", "device_new rules require at least one notifier")
+		}
 	default:
-		return errf(field+".type", "unsupported rule type %q (supported: %s, %s, %s)",
-			r.Type, RuleInternetDown, RuleHighLatency, RuleDNSFailure)
+		return errf(field+".type", "unsupported rule type %q (supported: %s, %s, %s, %s)",
+			r.Type, RuleInternetDown, RuleHighLatency, RuleDNSFailure, RuleDeviceNew)
 	}
 	switch r.Severity {
 	case "info", "warning", "error", "critical":

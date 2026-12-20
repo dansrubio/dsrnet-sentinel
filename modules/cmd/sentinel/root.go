@@ -67,6 +67,12 @@ and runs one-shot probes.
 It is read-only by default: it opens the SQLite store read-only and never
 writes to it. Start sentineld first so there is data to show.
 
+The devices command lists the machines seen on the LAN by recent scans, and
+wol sends a Wake-on-LAN magic packet to a MAC address.
+
+The geo command shows the geolocation cached by sentineld (or a fresh lookup
+with geo --live); it needs privacy.public_ip or privacy.geo in the config.
+
 Output is a table on a terminal and JSON in a pipe; choose another with --format.
 Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		Version:       version,
@@ -94,6 +100,9 @@ Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		newPingCmd(g),
 		newUsageCmd(g),
 		newReportCmd(g),
+		newDevicesCmd(g),
+		newWolCmd(g),
+		newGeoCmd(g),
 	)
 	return root
 }

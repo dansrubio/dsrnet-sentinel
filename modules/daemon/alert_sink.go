@@ -19,3 +19,14 @@ import (
 type AlertSink interface {
 	OnMetrics(ctx context.Context, metrics []domain.Metric) error
 }
+
+// EventAwareAlertSink is an AlertSink that also receives LAN discovery events.
+//
+// It is an optional capability: the daemon type-asserts its sink to this
+// interface and, when the assertion succeeds, hands it the device_appeared
+// and device_disappeared events written to the store. Sinks that only
+// implement AlertSink simply never receive events.
+type EventAwareAlertSink interface {
+	AlertSink
+	OnEvents(ctx context.Context, events []domain.Event) error
+}

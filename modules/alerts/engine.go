@@ -24,7 +24,7 @@ import (
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
 
-// ErrClosed is returned by OnMetrics after Close.
+// ErrClosed is returned by OnMetrics and OnEvents after Close.
 var ErrClosed = errors.New("alerts: engine closed")
 
 // Sources and metric names the engine reads. They are produced by modules/probe.
@@ -39,6 +39,9 @@ const (
 	labelHost      = "host"
 	labelRule      = "rule"
 	totalLossLimit = 100.0
+
+	// Event type the device_new rules react to, produced by modules/devices.
+	eventDeviceAppeared = "device_appeared"
 )
 
 // Options configures an Engine.
@@ -86,6 +89,9 @@ type Engine struct {
 	mu     sync.Mutex
 	state  map[string]*ruleState // keyed by rule.Name
 	closed bool
+	// deviceNewSkipLogged guards the one-time debug log when OnMetrics skips
+	// a device_new rule. Guarded by mu.
+	deviceNewSkipLogged bool
 }
 
 // New checks the options and returns an Engine. It fails on an invalid rule, a
@@ -226,6 +232,15 @@ func (e *Engine) OnMetrics(ctx context.Context, metrics []domain.Metric) error {
 
 	var errs []error
 	for _, r := range e.opts.Rules {
+		if r.Type == RuleDeviceNew {
+			// device_new rules are event-driven (see OnEvents), never metric-driven.
+			if !e.deviceNewSkipLogged {
+				e.deviceNewSkipLogged = true
+				e.opts.Logger.Debug("skipping device_new rule in OnMetrics; use OnEvents",
+					"rule", r.Name)
+			}
+			continue
+		}
 		obs, source := idx.observe(r)
 		if !obs.known {
 			if idx.sources[source] {
@@ -238,6 +253,38 @@ func (e *Engine) OnMetrics(ctx context.Context, metrics []domain.Metric) error {
 		}
 	}
 	return errors.Join(errs...)
+}
+
+// OnEvents notifies the device_new rules about events. Every
+// "device_appeared" event is sent to every device_new rule, subject to the
+// rule's Cooldown (per rule, not per device: the cooldown clock is shared by
+// all devices). Other event types are ignored. No event is written to the
+// store here: the caller already stored the device event itself. Notifier
+// failures are logged and never returned; the only error is ErrClosed after
+// Close.
+//
+// Limitation: cooldown state is in memory only. Nothing about which devices
+// were already announced is persisted, so after a restart the next new device
+// notifies again even if it was seen before shutdown.
+func (e *Engine) OnEvents(ctx context.Context, events []domain.Event) error {
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.closed {
+		return ErrClosed
+	}
+	now := e.opts.Clock().UTC()
+	for _, ev := range events {
+		if ev.Type != eventDeviceAppeared {
+			continue
+		}
+		for _, r := range e.opts.Rules {
+			if r.Type != RuleDeviceNew {
+				continue
+			}
+			e.notify(ctx, r, e.state[r.Name], ev, now)
+		}
+	}
+	return nil
 }
 
 // evaluate applies one observation to the state of a rule. e.mu must be held.

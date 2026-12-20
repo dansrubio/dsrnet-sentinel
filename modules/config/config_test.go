@@ -56,6 +56,14 @@ func TestLoadExampleValid(t *testing.T) {
 				{Kind: "http", Address: "https://example.com"},
 			},
 		},
+		Lan: LanConfig{Enabled: true, ScanInterval: Duration(time.Minute)},
+		Geo: GeoConfig{
+			RefreshInterval: Duration(time.Hour),
+			CacheTTL:        Duration(24 * time.Hour),
+			Timeout:         Duration(3 * time.Second),
+			Provider:        GeoProviderIPWhoIs,
+			BaseURL:         "https://ipwho.is",
+		},
 		Retention: RetentionConfig{
 			MetricsMaxAge: Duration(168 * time.Hour),
 			EventsMaxAge:  Duration(720 * time.Hour),
@@ -73,6 +81,10 @@ func TestLoadExampleValid(t *testing.T) {
 				{
 					Name: "high-latency", Type: "high_latency", Target: "8.8.8.8", ThresholdMS: 150,
 					Duration: Duration(2 * time.Minute), Severity: "warning",
+					Cooldown: ptr(15 * time.Minute), Notifiers: []string{"stdout"},
+				},
+				{
+					Name: "new-device", Type: "device_new", Severity: "warning",
 					Cooldown: ptr(15 * time.Minute), Notifiers: []string{"stdout"},
 				},
 			},
@@ -260,9 +272,43 @@ func TestValidateRejects(t *testing.T) {
 		{"negative global cooldown", func(c *Config) { c.Alerts.Cooldown = Duration(-time.Second) }, "alerts.cooldown"},
 		{
 			"invalid rule type",
-			mutateRule(func(r *AlertRule) { r.Type = "device_new" }),
-			`unsupported rule type "device_new"`,
+			mutateRule(func(r *AlertRule) { r.Type = "bogus" }),
+			`unsupported rule type "bogus"`,
 		},
+		{
+			"device_new with target",
+			mutateRule(func(r *AlertRule) {
+				r.Type, r.FailureThreshold = RuleDeviceNew, 0
+			}),
+			"device_new rules accept only",
+		},
+		{
+			"device_new without notifiers",
+			mutateRule(func(r *AlertRule) {
+				r.Type, r.Target, r.FailureThreshold, r.Notifiers = RuleDeviceNew, "", 0, nil
+			}),
+			"device_new rules require at least one notifier",
+		},
+		{"zero lan scan_interval", func(c *Config) { c.Lan.ScanInterval = 0 }, "lan.scan_interval"},
+		{
+			"huge lan scan_interval",
+			func(c *Config) { c.Lan.ScanInterval = Duration(2 * time.Hour) },
+			"lan.scan_interval",
+		},
+		{"zero geo refresh_interval", func(c *Config) { c.Geo.RefreshInterval = 0 }, "geo.refresh_interval"},
+		{
+			"huge geo refresh_interval",
+			func(c *Config) { c.Geo.RefreshInterval = Duration(25 * time.Hour) },
+			"geo.refresh_interval",
+		},
+		{"zero geo cache_ttl", func(c *Config) { c.Geo.CacheTTL = 0 }, "geo.cache_ttl"},
+		{"zero geo timeout", func(c *Config) { c.Geo.Timeout = 0 }, "geo.timeout"},
+		{
+			"huge geo timeout",
+			func(c *Config) { c.Geo.Timeout = Duration(time.Minute) },
+			"geo.timeout",
+		},
+		{"unknown geo provider", func(c *Config) { c.Geo.Provider = "maxmind" }, "geo.provider"},
 		{"missing target", mutateRule(func(r *AlertRule) { r.Target = "" }), "alerts.rules[0].target"},
 		{
 			"missing host",
@@ -314,6 +360,59 @@ func TestValidateRejects(t *testing.T) {
 				t.Errorf("error = %q, want prefix %q and text %q", err, "config: ", tc.want)
 			}
 		})
+	}
+}
+
+func TestLoadLanDefaultsAndExplicitFalse(t *testing.T) {
+	cfg, err := Load(writeConfig(t, "[lan]\nscan_interval = \"30s\"\ninterface = \"eth0\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !cfg.Lan.Enabled || cfg.Lan.ScanInterval.Std() != 30*time.Second || cfg.Lan.Interface != "eth0" {
+		t.Errorf("lan = %+v, want enabled 30s eth0", cfg.Lan)
+	}
+	cfg, err = Load(writeConfig(t, "[lan]\nenabled = false\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Lan.Enabled {
+		t.Errorf("explicit lan enabled=false was overridden: %+v", cfg.Lan)
+	}
+	if cfg.Lan.ScanInterval.Std() != time.Minute {
+		t.Errorf("default scan_interval = %s, want 1m0s", cfg.Lan.ScanInterval)
+	}
+}
+
+func TestLoadGeoDefaultsAndExplicitValues(t *testing.T) {
+	cfg, err := Load(writeConfig(t, "[geo]\nrefresh_interval = \"1h\"\nprovider = \"ipwho.is\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if cfg.Geo.RefreshInterval.Std() != time.Hour ||
+		cfg.Geo.CacheTTL.Std() != 12*time.Hour ||
+		cfg.Geo.Timeout.Std() != 5*time.Second ||
+		cfg.Geo.Provider != GeoProviderIPWhoIs {
+		t.Errorf("geo = %+v, want 1h/12h/5s/ipwho.is", cfg.Geo)
+	}
+	// A file without a [geo] section keeps every default.
+	cfg, err = Load(writeConfig(t, "[daemon]\nlog_level = \"debug\"\n"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := Default().Geo
+	if cfg.Geo != want {
+		t.Errorf("geo = %+v, want defaults %+v", cfg.Geo, want)
+	}
+}
+
+func TestValidateAcceptsDeviceNewRule(t *testing.T) {
+	cfg := Default()
+	cfg.Alerts.Rules = []AlertRule{{
+		Name: "new-device", Type: RuleDeviceNew, Severity: "warning",
+		Cooldown: ptr(15 * time.Minute), Notifiers: []string{"stdout"},
+	}}
+	if err := cfg.Validate(); err != nil {
+		t.Fatalf("Validate: %v", err)
 	}
 }
 

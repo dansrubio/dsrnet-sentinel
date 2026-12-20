@@ -39,6 +39,18 @@ resolver = "9.9.9.9"
 kind = "http"
 address = "https://example.com"
 
+[lan]
+enabled = true
+scan_interval = "60s"
+# interface = "eth0"
+
+[geo]
+refresh_interval = "1h"
+cache_ttl = "24h"
+timeout = "3s"
+provider = "ipwho.is"
+base_url = "https://ipwho.is"
+
 [retention]
 metrics_max_age = "168h"
 events_max_age = "720h"
@@ -68,6 +80,13 @@ type = "high_latency"
 target = "8.8.8.8"
 threshold_ms = 150
 duration = "2m"
+severity = "warning"
+cooldown = "15m"
+notifiers = ["stdout"]
+
+[[alerts.rules]]
+name = "new-device"
+type = "device_new"
 severity = "warning"
 cooldown = "15m"
 notifiers = ["stdout"]

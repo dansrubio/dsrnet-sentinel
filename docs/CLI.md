@@ -1,6 +1,6 @@
 <!-- docs/CLI.md -->
 <!-- Reference of the sentinel command line tool: subcommands, output formats, --since values and exit codes. -->
-<!-- For end users and scripts; covers the commands of Phase 6. -->
+<!-- For end users and scripts; covers the commands of Phases 6, 8 and 9. -->
 
 # sentinel CLI
 
@@ -19,8 +19,11 @@ sentinel --version
 | `usage` | Bytes received and sent per interface, for the current day or month. |
 | `report` | A Markdown or JSON document with status, probes, events and usage. |
 | `ping <host>` | One-shot ICMP probe. Does not use the store. |
+| `devices` | Devices present in the most recent LAN scans. See [LAN.md](LAN.md). |
+| `wol <mac>` | Send a Wake-on-LAN magic packet. Does not use the store. |
+| `geo [ip]` | Geolocation of the public IP (or of the given IP). See [PRIVACY.md](PRIVACY.md). |
 
-Other subcommands (devices, wol, geo, daemon, tui) arrive in later phases; see Rules.md for the full planned set.
+Other subcommands (daemon, tui) arrive in later phases; see Rules.md for the full planned set.
 
 ## Global flags
 
@@ -147,6 +150,56 @@ sentinel ping --count 5 example.com --format json
 Sends `--count` echo requests (default 3, at least 1) and prints the summary: sent, received, loss, minimum, mean and maximum round-trip time, jitter and the method used.
 
 The command exits 0 even when every packet is lost: it worked, the network did not answer. Check `loss_percent`. It exits 4 only when the probe could not be attempted, for example when the name does not resolve or ICMP is not permitted for this user (see [PERMISSIONS.md](PERMISSIONS.md)).
+
+## devices
+
+```sh
+sentinel devices
+sentinel devices --iface eth0 --since 15m --format json
+```
+
+Lists the devices seen in the LAN scans that `sentineld` stored recently: for each MAC address, the newest `device_present` sample decides whether the device is present, together with its IP address, interface, hostname and vendor. Results are sorted by MAC address. See [LAN.md](LAN.md) for how discovery works.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--iface` | all | Show only devices seen on this interface. |
+| `--since` | `5m` | How far back to look for samples (Go duration, such as `90s` or `1h`; it must be greater than zero). |
+
+Exits with code 2 when the store has no LAN data, or no device is present in the window. Requires the daemon to run with `[lan].enabled = true`.
+
+## wol
+
+```sh
+sentinel wol aa:bb:cc:dd:ee:ff
+sentinel wol aa-bb-cc-dd-ee-ff --broadcast 192.168.1.255 --format json
+```
+
+Sends a Wake-on-LAN magic packet (102 bytes: six `0xFF` bytes followed by sixteen copies of the MAC address) over UDP. The MAC address accepts colon, hyphen or bare twelve-hex-digit forms, in any case. It does not use the store or the configuration file. See [LAN.md](LAN.md) for router and BIOS notes.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--broadcast` | `255.255.255.255` | Broadcast address to send the packet to. |
+| `--port` | `9` | UDP port (the conventional WoL ports are 7 and 9; range 1-65535). |
+
+Exits with code 1 for an invalid MAC address or port, and 4 when the packet could not be sent. In JSON the result carries `mac`, `broadcast`, `port` and `sent`.
+
+## geo
+
+```sh
+sentinel geo
+sentinel geo 8.8.8.8
+sentinel geo --live
+sentinel geo --ip 8.8.8.8 --format json
+```
+
+Shows the geolocation of the public IP of this connection, or of the given IP address (`--ip` wins over the positional argument). Lookups go to the ipwho.is API and are cached by the daemon in the store; the cached answer is used unless `--live` forces a fresh lookup. The command itself never writes the cache: only `sentineld` does. Results are redacted according to `[privacy]` before they are cached or shown — see [PRIVACY.md](PRIVACY.md).
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--ip` | positional or own public IP | IP address to look up. |
+| `--live` | off | Bypass the cache and query the provider directly, without opening the store. |
+
+Exits with code 1 when both `privacy.geo` and `privacy.public_ip` are off. With a cache miss and no store (the default mode), it exits 2 when the store file does not exist yet. Provider failures exit 4.
 
 ## Exit codes
 

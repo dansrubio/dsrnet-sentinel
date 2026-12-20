@@ -1,6 +1,6 @@
 -- modules/store/schema.sql
--- Documentation of the current SQLite schema; the executable copy is migrations/0001_init.sql, keep both in sync.
--- Read by developers; the tests of modules/store check that it matches the latest migration.
+-- Documentation of the current SQLite schema; the executable copy is the migrations/*.sql files, keep both in sync.
+-- Read by developers; the tests of modules/store check that it matches every migration concatenated.
 
 CREATE TABLE IF NOT EXISTS schema_version (
     version INTEGER NOT NULL PRIMARY KEY
@@ -30,3 +30,10 @@ CREATE TABLE IF NOT EXISTS events (
 
 CREATE INDEX IF NOT EXISTS idx_events_type_started ON events(type, started_at);
 CREATE INDEX IF NOT EXISTS idx_events_ended ON events(ended_at);
+
+CREATE TABLE IF NOT EXISTS geo_cache (
+    key          TEXT PRIMARY KEY,
+    payload_json TEXT NOT NULL,
+    expires_at   INTEGER NOT NULL
+);
+CREATE INDEX IF NOT EXISTS idx_geo_cache_expires ON geo_cache(expires_at);

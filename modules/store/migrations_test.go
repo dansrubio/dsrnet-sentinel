@@ -229,19 +229,79 @@ func TestApplyMigrationsFailureRollsBack(t *testing.T) {
 }
 
 // schema.sql documents the schema; this guards against it drifting from the
-// executable migration.
-func TestSchemaDocMatchesInitMigration(t *testing.T) {
+// executable migrations. Blank lines are ignored so migrations can be
+// concatenated freely; every non-empty line must match in order.
+func TestSchemaDocMatchesMigrations(t *testing.T) {
 	doc, err := os.ReadFile("schema.sql")
 	if err != nil {
 		t.Fatalf("read schema.sql: %v", err)
 	}
-	mig, err := migrationsFS.ReadFile("migrations/0001_init.sql")
+	ms, err := loadMigrations()
 	if err != nil {
-		t.Fatalf("read 0001_init.sql: %v", err)
+		t.Fatalf("loadMigrations: %v", err)
 	}
-	if a, b := stripHeader(string(doc)), stripHeader(string(mig)); a != b {
-		t.Error("schema.sql and migrations/0001_init.sql differ after their 3-line headers; keep them in sync")
+	var bodies []string
+	for _, m := range ms {
+		bodies = append(bodies, stripHeader(m.SQL))
 	}
+	if a, b := normalizeSQL(stripHeader(string(doc))), normalizeSQL(strings.Join(bodies, "\n")); a != b {
+		t.Errorf("schema.sql and the migrations differ after their 3-line headers;\n--- schema.sql ---\n%s\n--- migrations ---\n%s", a, b)
+	}
+}
+
+// TestOpenUpgradesV1Database rewinds a current database to version 1 (drops
+// geo_cache) and checks that Open applies only migration 0002, that
+// OpenReadOnly still works on the version 1 file, and that version 2 is
+// reached afterwards.
+func TestOpenUpgradesV1Database(t *testing.T) {
+	path := t.TempDir() + "/telemetry.db"
+	s, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open: %v", err)
+	}
+	if _, err := s.db.Exec(`DROP TABLE geo_cache`); err != nil {
+		t.Fatalf("drop geo_cache: %v", err)
+	}
+	if _, err := s.db.Exec(`UPDATE schema_version SET version = 1`); err != nil {
+		t.Fatalf("rewind schema_version: %v", err)
+	}
+	if err := s.Close(); err != nil {
+		t.Fatalf("Close: %v", err)
+	}
+
+	// A read-only open of a v1 database works and reports version 1.
+	ro, err := OpenReadOnly(path)
+	if err != nil {
+		t.Fatalf("OpenReadOnly on a v1 database: %v", err)
+	}
+	if v, err := ro.SchemaVersion(context.Background()); err != nil || v != 1 {
+		t.Fatalf("read-only SchemaVersion = %d, %v; want 1, nil", v, err)
+	}
+	if err := ro.Close(); err != nil {
+		t.Fatalf("read-only Close: %v", err)
+	}
+
+	up, err := Open(path)
+	if err != nil {
+		t.Fatalf("Open upgrade: %v", err)
+	}
+	defer up.Close()
+	if v, err := up.SchemaVersion(context.Background()); err != nil || v != 2 {
+		t.Fatalf("upgraded SchemaVersion = %d, %v; want 2, nil", v, err)
+	}
+	if !tableExists(t, up.db, "geo_cache") {
+		t.Error("geo_cache table missing after the v1 -> v2 upgrade")
+	}
+}
+
+func normalizeSQL(s string) string {
+	var lines []string
+	for _, line := range strings.Split(s, "\n") {
+		if trimmed := strings.TrimSpace(line); trimmed != "" {
+			lines = append(lines, trimmed)
+		}
+	}
+	return strings.Join(lines, "\n")
 }
 
 func stripHeader(s string) string {

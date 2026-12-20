@@ -108,15 +108,18 @@ notifiers = ["stdout"]
 	}
 }
 
+const bogusRule = "[[alerts.rules]]\nname = \"x\"\ntype = \"bogus\"\nseverity = \"info\"\n"
+
 const deviceNewRule = "[[alerts.rules]]\nname = \"x\"\ntype = \"device_new\"\nseverity = \"info\"\n"
 
 func TestInvalidConfigExitsWithTwo(t *testing.T) {
 	setup(t)
 	tests := map[string]struct{ extra, want string }{
-		"bad log level":      {"[daemon]\nlog_level = \"loud\"\n", "daemon.log_level"},
-		"unsupported rule":   {deviceNewRule, "unsupported rule type"},
-		"syntax error":       {"[daemon\n", "config:"},
-		"unknown config key": {"[daemon]\nsample_intervall = \"1s\"\n", "unknown key"},
+		"bad log level":                     {"[daemon]\nlog_level = \"loud\"\n", "daemon.log_level"},
+		"unsupported rule":                  {bogusRule, "unsupported rule type"},
+		"device_new rule without notifiers": {deviceNewRule, "device_new rules require at least one notifier"},
+		"syntax error":                      {"[daemon\n", "config:"},
+		"unknown config key":                {"[daemon]\nsample_intervall = \"1s\"\n", "unknown key"},
 	}
 	for name, tc := range tests {
 		t.Run(name, func(t *testing.T) {

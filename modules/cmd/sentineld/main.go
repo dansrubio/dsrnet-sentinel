@@ -1,7 +1,7 @@
 // modules/cmd/sentineld/main.go
 // Entry point of the sentineld daemon: flags, configuration, logging, wiring, signals and exit codes.
 // Usable by any user; depends on modules/config, modules/daemon, modules/alerts, modules/platform,
-// modules/store and modules/domain (only to convert rule severities).
+// modules/store, modules/geo and modules/domain (only to convert rule severities).
 
 // Command sentineld is the dsrnet-sentinel daemon.
 //
@@ -25,6 +25,7 @@ import (
 	"github.com/dansrubio/dsrnet-sentinel/modules/config"
 	"github.com/dansrubio/dsrnet-sentinel/modules/daemon"
 	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
+	"github.com/dansrubio/dsrnet-sentinel/modules/geo"
 	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
@@ -136,7 +137,12 @@ func serve(ctx context.Context, cfg config.Config, p platform.Provider, logger *
 		ICMP:        p.ICMP,
 		DNS:         p.DNS,
 		HTTP:        p.HTTP,
-		AlertSink:   sink,
+		ARPScanner:  p.ARP,
+		GeoProvider: geo.NewIPWhoisProvider(geo.Options{
+			Timeout: cfg.Geo.Timeout.Std(),
+			BaseURL: cfg.Geo.BaseURL,
+		}),
+		AlertSink: sink,
 	})
 	if err != nil {
 		shutdownEngine()
