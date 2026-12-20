@@ -16,9 +16,11 @@ sentinel --version
 | `status` | Summary of the last observed network state. |
 | `speed` | Latest rx/tx rate per interface. |
 | `events` | List the events recorded by the daemon. |
+| `usage` | Bytes received and sent per interface, for the current day or month. |
+| `report` | A Markdown or JSON document with status, probes, events and usage. |
 | `ping <host>` | One-shot ICMP probe. Does not use the store. |
 
-Other subcommands (usage, devices, report, wol, geo, daemon, tui) arrive in later phases; see Rules.md for the full planned set.
+Other subcommands (devices, wol, geo, daemon, tui) arrive in later phases; see Rules.md for the full planned set.
 
 ## Global flags
 
@@ -96,6 +98,45 @@ Events are listed oldest first. Open events show `open` in the ENDED column and 
 | `2026-12-19` | A date: midnight UTC. |
 | empty | No bound. |
 
+## usage
+
+```sh
+sentinel usage --period day
+sentinel usage --period month --iface eth0 --format json
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--period` | `day` | `day` is the current UTC day; `month` is the current UTC month. |
+| `--iface` | all | Show only this interface. |
+
+Usage comes from the cumulative `rx_bytes` and `tx_bytes` counters that `sentineld` stores: it is the sum of the increases between consecutive samples. There is one row per interface and day (for `month`, only the days that have data), and `COMPLETE` is `false` for a day that is not over. The table and CSV show exact byte counts; JSON adds `total_rx_bytes` and `total_tx_bytes`.
+
+Limits to know about:
+
+- A counter that goes down (a reboot) is a reset: that decrease is skipped, and so is the traffic between the last sample before the reset and the first one after it.
+- The first sample of the period has no earlier sample in it to compare with, so the traffic between the last sample of the previous period and that one is not counted.
+
+Exits with code 2 when there is no usage data in the period.
+
+## report
+
+```sh
+sentinel report --output markdown > report.md
+sentinel report --output json --window 168h
+```
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--output` | `markdown` | `markdown` or `json`. |
+| `--window` | `24h` | How far back the events section looks. Use `168h` for a week: `7*24h` is not valid. |
+
+The report has a summary (generation time, store path, schema version, and whether the daemon is stale: the newest metric is more than 30 s old), the latest rate of each interface, the latest result of each probe target, the events of the window grouped by type, the usage of the current day and month, and a projection of the month's usage to its end (spent so far divided by the days elapsed, times the days in the month).
+
+`--output` is independent of the global `--format`: the report ignores `--format`, and `--output` does not change how other commands print. In JSON, field names are snake_case and times are RFC 3339 in UTC.
+
+Exits with code 2 when the store has no metrics and no events.
+
 ## ping
 
 ```sh
@@ -113,7 +154,7 @@ The command exits 0 even when every packet is lost: it worked, the network did n
 | --- | --- |
 | 0 | OK. |
 | 1 | Generic error: bad flag or value, unreadable store, unknown command. |
-| 2 | No data: the store is missing or empty, or the filter matched no rows. |
+| 2 | No data: the store is missing or empty, or the filter or period has no rows. |
 | 3 | Invalid configuration. |
 | 4 | Network error: the probe could not be attempted. |
 

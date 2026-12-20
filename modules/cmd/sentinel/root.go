@@ -92,6 +92,8 @@ Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		newSpeedCmd(g),
 		newEventsCmd(g),
 		newPingCmd(g),
+		newUsageCmd(g),
+		newReportCmd(g),
 	)
 	return root
 }
