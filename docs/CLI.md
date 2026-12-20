@@ -1,6 +1,6 @@
 <!-- docs/CLI.md -->
 <!-- Reference of the sentinel command line tool: subcommands, output formats, --since values and exit codes. -->
-<!-- For end users and scripts; covers the commands of Phases 6, 8 and 9. -->
+<!-- For end users and scripts; covers the commands of Phases 6, 8, 9 and 10. -->
 
 # sentinel CLI
 
@@ -22,8 +22,9 @@ sentinel --version
 | `devices` | Devices present in the most recent LAN scans. See [LAN.md](LAN.md). |
 | `wol <mac>` | Send a Wake-on-LAN magic packet. Does not use the store. |
 | `geo [ip]` | Geolocation of the public IP (or of the given IP). See [PRIVACY.md](PRIVACY.md). |
+| `tui` | Interactive, read-only terminal UI with six tabs. See [TUI.md](TUI.md). |
 
-Other subcommands (daemon, tui) arrive in later phases; see Rules.md for the full planned set.
+`tui` is implemented. The remaining subcommand, `daemon` (install/uninstall/status), arrives in Phase 11; see Rules.md for the full planned set.
 
 ## Global flags
 
@@ -215,3 +216,19 @@ Exits with code 1 when both `privacy.geo` and `privacy.public_ip` are off. With 
 sentinel events --type this_does_not_exist; echo $?   # 2
 sentinel --config /nonexistent.toml status; echo $?    # 3
 ```
+
+## tui
+
+```sh
+sentinel tui
+sentinel tui --interval 5s --window 6h
+```
+
+Opens a full-screen terminal UI over the same read-only store. Tabs: Summary, Network, Diagnostics, Devices, Usage, Alerts. `--format` is ignored. Full description in [TUI.md](TUI.md).
+
+Keys: `tab`/`shift+tab` next/previous tab, `1`-`6` jump to a tab, `↑`/`↓` or `j`/`k` scroll, `r` refresh now, `?` help, `q` or `ctrl+c` quit.
+
+- `--interval <duration>`: refresh period. Default `2s`; must be greater than 0 and at most `60s`.
+- `--window <duration>`: window of the recent events in the Alerts tab. Default `24h`; must be greater than 0.
+
+An invalid flag exits 1; a store that does not exist exits 2.

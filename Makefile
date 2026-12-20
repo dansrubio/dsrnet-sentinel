@@ -10,7 +10,7 @@ else
 EXT :=
 endif
 
-.PHONY: build test vet lint headers run-daemon run-cli report devices geo clean
+.PHONY: build test vet lint headers run-daemon run-cli report devices geo tui clean
 
 build:
 	CGO_ENABLED=0 go build -trimpath -ldflags "-s -w" -o dist/sentinel$(EXT) ./modules/cmd/sentinel
@@ -43,6 +43,9 @@ devices: build
 
 geo: build
 	./dist/sentinel$(EXT) geo --format table
+
+tui: build
+	./dist/sentinel$(EXT) tui
 
 clean:
 	rm -rf dist/

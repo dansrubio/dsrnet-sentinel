@@ -73,6 +73,8 @@ wol sends a Wake-on-LAN magic packet to a MAC address.
 The geo command shows the geolocation cached by sentineld (or a fresh lookup
 with geo --live); it needs privacy.public_ip or privacy.geo in the config.
 
+The tui command opens an interactive, read-only terminal UI with six tabs.
+
 Output is a table on a terminal and JSON in a pipe; choose another with --format.
 Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		Version:       version,
@@ -103,6 +105,7 @@ Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		newDevicesCmd(g),
 		newWolCmd(g),
 		newGeoCmd(g),
+		newTuiCmd(g),
 	)
 	return root
 }
