@@ -75,6 +75,8 @@ with geo --live); it needs privacy.public_ip or privacy.geo in the config.
 
 The tui command opens an interactive, read-only terminal UI with six tabs.
 
+The gui command opens the native desktop GUI app (built with 'make app').
+
 The daemon command installs, uninstalls and inspects the systemd user unit that
 keeps sentineld running; it does not read the store.
 
@@ -109,6 +111,7 @@ Exit codes: 0 ok, 1 error, 2 no data, 3 invalid config, 4 network error.`,
 		newWolCmd(g),
 		newGeoCmd(g),
 		newTuiCmd(g),
+		newGuiCmd(g),
 		newDaemonCmd(),
 	)
 	return root

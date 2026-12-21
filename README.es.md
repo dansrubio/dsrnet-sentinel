@@ -70,6 +70,8 @@ modules/
   config/     carga de configuración
   cmdutil/    utilidades compartidas por los comandos
   tui/        interfaz de terminal
+  dashboard/  modelo de lectura compartido por las interfaces
+  app/        GUI nativa de escritorio (GTK) (make app; sentinel gui)
 pkg/          paquetes públicos
 docs/         documentación
 scripts/      comprobaciones del repositorio
@@ -90,11 +92,18 @@ make build
 | Objetivo       | Acción                                 |
 |----------------|----------------------------------------|
 | `make build`   | Compila ambos binarios en `dist/`.     |
+| `make app`     | Compila la GUI nativa (necesita GTK 4 y CGO). |
+| `make gui`     | Compila todo y abre la GUI nativa.     |
 | `make test`    | Ejecuta las pruebas con `-race`.       |
 | `make vet`     | Ejecuta `go vet`.                      |
 | `make lint`    | Ejecuta golangci-lint.                 |
 | `make headers` | Comprueba las cabeceras de archivo.    |
 | `make clean`   | Elimina `dist/`.                       |
+
+La GUI nativa es un binario opcional separado (`dist/dsrnet-sentinel-app`),
+compilado con CGO contra GTK 4; los binarios `sentinel` y `sentineld` siguen
+siendo `CGO_ENABLED=0`. Ábrela con `sentinel gui` o ejecuta el binario
+directamente.
 
 Linux es la plataforma objetivo. Los binarios de Windows se compilan para
 mantener el código portable.

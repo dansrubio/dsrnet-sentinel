@@ -63,6 +63,8 @@ modules/
   config/     configuration loading
   cmdutil/    helpers shared by the commands
   tui/        terminal interface
+  dashboard/  shared read model for the GUIs
+  app/        native GTK desktop GUI (make app; sentinel gui)
 pkg/          public packages
 docs/         documentation
 scripts/      repository checks
@@ -83,11 +85,17 @@ make build
 | Target         | Action                              |
 |----------------|-------------------------------------|
 | `make build`   | Build both binaries into `dist/`.   |
+| `make app`     | Build the native GUI app (needs GTK 4 dev files and CGO). |
+| `make gui`     | Build everything and open the native GUI. |
 | `make test`    | Run the tests with `-race`.         |
 | `make vet`     | Run `go vet`.                       |
 | `make lint`    | Run golangci-lint.                  |
 | `make headers` | Check the file headers.             |
 | `make clean`   | Remove `dist/`.                     |
+
+The native GUI is a separate optional binary (`dist/dsrnet-sentinel-app`),
+built with CGO against GTK 4; the `sentinel` and `sentineld` binaries stay
+`CGO_ENABLED=0`. Run it with `sentinel gui` or launch the binary directly.
 
 Linux is the target platform. Windows binaries are built to keep the code
 portable.

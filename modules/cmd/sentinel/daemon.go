@@ -1,6 +1,6 @@
 // modules/cmd/sentinel/daemon.go
 // The "sentinel daemon" command group and the helpers shared by its install, uninstall and status commands.
-// Usable by any user; depends on spf13/cobra, modules/cmdutil and modules/platform (no os/exec here by design).
+// Usable by any user; depends on spf13/cobra, modules/cmdutil and modules/platform (no shell-outs here by design).
 
 package main
 
