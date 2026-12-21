@@ -23,8 +23,9 @@ func Detect(ctx context.Context) (Provider, error) {
 	}
 	caps := linuxCapabilities(currentLinuxHost())
 
-	// Notifier and ServiceMgr stay stubs until phases 5 and 11.
+	// The Notifier stays a stub until its phase.
 	p := stubProvider(ErrNotImplemented, paths, caps)
+	p.ServiceMgr = NewLinuxServiceMgr()
 	p.ARP = NewLinuxARPScanner()
 	p.NetCounters = NewProcNetDevReader()
 	p.ICMP = NewICMPPinger(caps.ICMPRaw)

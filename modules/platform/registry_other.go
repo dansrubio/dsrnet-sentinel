@@ -16,9 +16,10 @@ func Detect(ctx context.Context) (Provider, error) {
 	if err := ctx.Err(); err != nil {
 		return Provider{}, fmt.Errorf("detect platform: %w", err)
 	}
-	// Traffic counters return ErrNotSupported; Notifier and ServiceMgr stay stubs.
-	// ARP is wired but unsupported off Linux.
+	// Traffic counters return ErrNotSupported; the Notifier stays a stub.
+	// ServiceMgr reports ErrNotSupported. ARP is wired but unsupported off Linux.
 	p := stubProvider(ErrNotSupported, staticPaths{}, Capabilities{Platform: "other"})
+	p.ServiceMgr = NewLinuxServiceMgr()
 	p.ARP = NewLinuxARPScanner()
 	p.NetCounters = NewProcNetDevReader()
 	p.ICMP = NewICMPPinger(false)

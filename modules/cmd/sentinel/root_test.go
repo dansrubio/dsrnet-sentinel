@@ -28,16 +28,9 @@ func TestRunHelp(t *testing.T) {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, errOut.String())
 	}
 	help := out.String()
-	for _, want := range []string{"Usage:", "status", "speed", "events", "ping", "usage", "report", "devices", "wol", "geo", "tui", "--config", "--format", "--version"} {
+	for _, want := range []string{"Usage:", "status", "speed", "events", "ping", "usage", "report", "devices", "wol", "geo", "tui", "daemon", "--config", "--format", "--version"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help does not mention %q:\n%s", want, help)
-		}
-	}
-	for _, absent := range []string{"daemon"} {
-		for _, line := range strings.Split(help, "\n") {
-			if strings.HasPrefix(strings.TrimSpace(line), absent) && strings.Contains(line, "  ") {
-				t.Errorf("help lists a command of a later phase: %q", line)
-			}
 		}
 	}
 	if errOut.Len() != 0 {

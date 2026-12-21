@@ -1,10 +1,14 @@
 # .goreleaser.yaml
-# GoReleaser v2 configuration: binaries, archives, Linux packages, checksums.
-# Try it locally with "goreleaser release --snapshot --clean".
+# GoReleaser v2 configuration: two binaries, archives, Linux packages (nFPM), checksums.
+# Check with "goreleaser check"; try with "goreleaser release --snapshot --clean --skip=publish".
 
 version: 2
 
 project_name: dsrnet-sentinel
+
+before:
+  hooks:
+    - go mod tidy
 
 builds:
   - id: sentinel
@@ -21,7 +25,8 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w
+      - -X main.version={{.Version}}
   - id: sentineld
     main: ./modules/cmd/sentineld
     binary: sentineld
@@ -36,33 +41,75 @@ builds:
     flags:
       - -trimpath
     ldflags:
-      - -s -w -X main.version={{.Version}}
+      - -s -w
+      - -X main.version={{.Version}}
 
 archives:
-  - formats:
+  - id: dsrnet-sentinel
+    ids:
+      - sentinel
+      - sentineld
+    name_template: "{{ .ProjectName }}_{{ .Version }}_{{ .Os }}_{{ .Arch }}"
+    formats:
       - tar.gz
     format_overrides:
       - goos: windows
         formats:
           - zip
+    files:
+      - LICENSE
+      - README.md
+      - docs/example-config.toml
+      - docs/systemd/sentineld.service
 
+# nFPM packs the binaries of the builds listed in "ids" into bindir (/usr/bin);
+# "contents" adds the remaining files straight from the repository, so it does
+# not depend on the layout of dist/.
 nfpms:
-  - package_name: dsrnet-sentinel
+  - id: dsrnet-sentinel
+    package_name: dsrnet-sentinel
     ids:
       - sentinel
       - sentineld
-    maintainer: dansrubio
-    description: Standalone network observability tool for Linux.
+    vendor: dansrubio
     homepage: https://github.com/dansrubio/dsrnet-sentinel
+    maintainer: dansrubio <noreply@users.noreply.github.com>
+    description: |-
+      dsrnet-sentinel: network observability for Linux.
+      A daemon that collects traffic, probes connectivity, discovers LAN
+      devices, logs events and evaluates alert rules, plus a read-only
+      CLI and a TUI.
     license: MIT
     formats:
       - deb
       - rpm
       - apk
       - archlinux
+    bindir: /usr/bin
+    contents:
+      - src: docs/systemd/sentineld.service
+        dst: /usr/lib/systemd/user/sentineld.service
+        file_info:
+          mode: 0644
+      - src: LICENSE
+        dst: /usr/share/licenses/dsrnet-sentinel/LICENSE
+        file_info:
+          mode: 0644
+      - src: README.md
+        dst: /usr/share/doc/dsrnet-sentinel/README.md
+        file_info:
+          mode: 0644
+      - src: docs/example-config.toml
+        dst: /usr/share/doc/dsrnet-sentinel/example-config.toml
+        file_info:
+          mode: 0644
 
 checksum:
   name_template: checksums.txt
+  algorithm: sha256
 
 snapshot:
-  version_template: "{{ .Tag }}-next"
+  version_template: "{{ incpatch .Version }}-next"
+
+changelog:
+  disable: true

@@ -22,8 +22,10 @@ func Detect(ctx context.Context) (Provider, error) {
 		return Provider{}, fmt.Errorf("detect platform: %w", err)
 	}
 	// Traffic counters return ErrNotSupported until the Windows port phase.
-	// Notifier and ServiceMgr stay stubs. ARP is wired but unsupported off Linux.
+	// The Notifier stays a stub. ServiceMgr reports ErrNotSupported until Phase 12.
+	// ARP is wired but unsupported off Linux.
 	p := stubProvider(ErrNotSupported, paths, windowsCapabilities())
+	p.ServiceMgr = NewLinuxServiceMgr()
 	p.ARP = NewLinuxARPScanner()
 	p.NetCounters = NewProcNetDevReader()
 	p.ICMP = NewICMPPinger(false) // unprivileged is the safest choice on Windows

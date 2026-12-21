@@ -3,6 +3,11 @@
 // Used by the daemon and the functional modules; depends on modules/domain.
 
 // Package platform is the only place with operating system specific access.
+//
+// Service installation takes a ServiceSpec. When ServiceSpec.UnitContent is not
+// empty, ServiceMgr.Install writes it verbatim as the unit file and skips the
+// built-in template (RenderSystemdUnit); every other field of the spec is then
+// ignored, except Name, which still decides the unit file name.
 package platform
 
 import (
@@ -65,16 +70,33 @@ type Notifier interface {
 
 // Service management.
 
+// ServiceSpec describes the service that ServiceMgr.Install sets up. Zero
+// values are replaced by the defaults of DefaultServiceSpec when the unit is
+// rendered.
+type ServiceSpec struct {
+	Name        string   // "sentineld"
+	Description string   // one line shown by systemctl
+	ExecStart   string   // absolute path to the sentineld binary
+	Args        []string // e.g. ["--foreground"]
+	After       []string // e.g. ["network-online.target"]
+	Wants       []string // e.g. ["network-online.target"]
+	Restart     string   // "on-failure"
+	RestartSec  int      // 5
+	WantedBy    string   // "default.target"
+	UnitContent string   // if not empty, Install writes it verbatim (used by --print-unit)
+}
+
 // ServiceStatus describes the installed daemon service.
 type ServiceStatus struct {
 	Installed bool
+	Enabled   bool
 	Running   bool
 	Detail    string
 }
 
 // ServiceMgr manages the daemon as a system service.
 type ServiceMgr interface {
-	Install(ctx context.Context) error
+	Install(ctx context.Context, spec ServiceSpec) error
 	Uninstall(ctx context.Context) error
 	Status(ctx context.Context) (ServiceStatus, error)
 }

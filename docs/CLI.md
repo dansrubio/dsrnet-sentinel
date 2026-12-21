@@ -1,6 +1,6 @@
 <!-- docs/CLI.md -->
 <!-- Reference of the sentinel command line tool: subcommands, output formats, --since values and exit codes. -->
-<!-- For end users and scripts; covers the commands of Phases 6, 8, 9 and 10. -->
+<!-- For end users and scripts; covers the commands of Phases 6, 8, 9, 10 and 11. -->
 
 # sentinel CLI
 
@@ -23,8 +23,9 @@ sentinel --version
 | `wol <mac>` | Send a Wake-on-LAN magic packet. Does not use the store. |
 | `geo [ip]` | Geolocation of the public IP (or of the given IP). See [PRIVACY.md](PRIVACY.md). |
 | `tui` | Interactive, read-only terminal UI with six tabs. See [TUI.md](TUI.md). |
+| `daemon` | Install, uninstall or inspect the `sentineld` systemd user unit. |
 
-`tui` is implemented. The remaining subcommand, `daemon` (install/uninstall/status), arrives in Phase 11; see Rules.md for the full planned set.
+`daemon` is implemented, which closes the set of 11 subcommands.
 
 ## Global flags
 
@@ -232,3 +233,42 @@ Keys: `tab`/`shift+tab` next/previous tab, `1`-`6` jump to a tab, `↑`/`↓` or
 - `--window <duration>`: window of the recent events in the Alerts tab. Default `24h`; must be greater than 0.
 
 An invalid flag exits 1; a store that does not exist exits 2.
+
+## daemon
+
+```sh
+sentinel daemon install
+sentinel daemon install --print-unit
+sentinel daemon install --dry-run --binary ~/.local/bin/sentineld
+sentinel daemon uninstall
+sentinel daemon uninstall --purge
+sentinel daemon status --format json
+```
+
+Manages the `systemd --user` unit that keeps `sentineld` running. It requires systemd; without it, run `sentineld --foreground` manually. None of these commands reads the configuration or opens the store, and none needs root.
+
+### daemon install
+
+Writes `~/.config/systemd/user/sentineld.service`, runs `systemctl --user daemon-reload` and `systemctl --user enable --now sentineld.service`. Running it twice is safe.
+
+- `--binary <path>`: the `sentineld` binary. Default: next to the running `sentinel` (symlinks resolved), then in `PATH`. Without either, it fails with exit 1.
+- `--print-unit`: print the unit file to stdout and exit 0, without writing anything or running `systemctl`. If no binary is found, `ExecStart` shows the placeholder `<path-to-sentineld>`.
+- `--dry-run`: print the file it would write, the `systemctl` commands it would run and the unit content; do nothing.
+
+After a successful install it prints `unit_path`, `installed`, `enabled`, `running`, `linger_enabled` and `config_exists`, plus a hint (`linger_hint`, `config_hint`) when linger is off or there is no `config.toml`. Linger is only reported, never enabled: run `loginctl enable-linger $USER` yourself to keep the service running after logout.
+
+If `systemctl enable --now` fails, the unit file stays written; fix the problem and run the command again.
+
+### daemon uninstall
+
+Stops and disables the service, removes the user unit and reloads systemd. It succeeds when nothing is installed.
+
+- `--purge`: also delete the database (`telemetry.db`, `telemetry.db-shm`, `telemetry.db-wal` in the data directory) and the cache directory. The configuration file is never deleted.
+
+It prints `unit_removed`, `db_removed`, `cache_removed`, `purged` and the list `removed_paths`.
+
+### daemon status
+
+Prints `installed`, `enabled`, `running`, `detail`, `linger_enabled`, `unit_path`, `config_exists`, `config_path`, `db_exists` and `db_path`. A unit counts as installed if it is in `~/.config/systemd/user/` or in `/usr/lib/systemd/user/` (where packages put it).
+
+It is a query: it exits 0 when the unit is not installed and also on a system without systemd, where `running` is `false` and `detail` is `systemd unavailable`.

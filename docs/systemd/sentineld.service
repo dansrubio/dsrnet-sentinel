@@ -1,0 +1,19 @@
+# docs/systemd/sentineld.service
+# Reference systemd --user unit shipped by the dsrnet-sentinel package.
+# For manual installs, `sentinel daemon install` writes a per-user copy.
+
+[Unit]
+Description=dsrnet-sentinel network observability daemon
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+ExecStart=/usr/bin/sentineld --foreground
+Restart=on-failure
+RestartSec=5
+StandardOutput=journal
+StandardError=journal
+
+[Install]
+WantedBy=default.target

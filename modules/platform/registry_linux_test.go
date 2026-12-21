@@ -32,8 +32,11 @@ func TestDetectWiresRealImplementations(t *testing.T) {
 	if _, ok := p.HTTP.(*HTTPClientProber); !ok {
 		t.Errorf("HTTP = %T, want *HTTPClientProber", p.HTTP)
 	}
-	// Phase 8 is wired; phases 5 and 11 are still stubs.
+	// Phases 8 and 11 are wired; the Notifier is still a stub.
 	if _, ok := p.ARP.(*LinuxARPScanner); !ok {
 		t.Errorf("ARP = %T, want *LinuxARPScanner", p.ARP)
+	}
+	if _, ok := p.ServiceMgr.(*LinuxServiceMgr); !ok {
+		t.Errorf("ServiceMgr = %T, want *LinuxServiceMgr", p.ServiceMgr)
 	}
 }

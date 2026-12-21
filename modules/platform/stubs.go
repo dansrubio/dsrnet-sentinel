@@ -49,7 +49,7 @@ func (s stubNotifier) Send(context.Context, domain.Event) error {
 	return fmt.Errorf("send notification: %w", s.err)
 }
 
-func (s stubServiceMgr) Install(context.Context) error {
+func (s stubServiceMgr) Install(context.Context, ServiceSpec) error {
 	return fmt.Errorf("install service: %w", s.err)
 }
 

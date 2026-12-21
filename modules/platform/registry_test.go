@@ -66,7 +66,7 @@ func TestStubsReturnTheirError(t *testing.T) {
 	errs := []error{
 		read, ping, lookup, probe, scan, status,
 		p.Notifier.Send(ctx, domain.Event{}),
-		p.ServiceMgr.Install(ctx),
+		p.ServiceMgr.Install(ctx, ServiceSpec{}),
 		p.ServiceMgr.Uninstall(ctx),
 	}
 	for _, err := range errs {
