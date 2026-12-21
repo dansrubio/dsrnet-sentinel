@@ -70,7 +70,9 @@ func run(configPath string) error {
 			}
 			return nil, nil, err
 		}
-		loader, err := dashboard.NewLoader(dashboard.LoaderOptions{Reader: st.Reader(), StorePath: path})
+		loader, err := dashboard.NewLoader(dashboard.LoaderOptions{
+			Reader: st.Reader(), StorePath: path, Interfaces: platform.ListInterfaces,
+		})
 		if err != nil {
 			_ = st.Close()
 			return nil, nil, err

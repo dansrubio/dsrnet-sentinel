@@ -1,12 +1,14 @@
 // modules/app/text_es.go
 // Spanish display texts for the native GUI: relative times, event and severity titles.
-// Used by the window sections; depends only on the standard library.
+// Used by the window sections; depends on modules/domain and the standard library.
 package main
 
 import (
 	"fmt"
 	"strings"
 	"time"
+
+	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
 )
 
 // relativeES renders "hace X" for the span between t and now, in Spanish.
@@ -100,4 +102,25 @@ func joinNonEmpty(sep string, parts ...string) string {
 		}
 	}
 	return strings.Join(out, sep)
+}
+
+// ifaceDetailES renders the state, MAC, MTU and addresses of an interface.
+// A nil info gives "".
+func ifaceDetailES(info *domain.InterfaceInfo) string {
+	if info == nil {
+		return ""
+	}
+	state := "Desactivada"
+	switch {
+	case info.Up && info.Running:
+		state = "Activa"
+	case info.Up:
+		state = "Sin enlace"
+	}
+	mac := ""
+	if info.MAC != "" {
+		mac = "MAC " + info.MAC
+	}
+	head := joinNonEmpty(" · ", state, mac, fmt.Sprintf("MTU %d", info.MTU))
+	return joinNonEmpty("\n", head, strings.Join(info.Addrs, ", "))
 }

@@ -9,6 +9,7 @@ import (
 	"fmt"
 	"time"
 
+	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
 
@@ -26,11 +27,13 @@ const (
 )
 
 // IfaceRow is the newest rx/tx rate of one interface, in bytes per second.
+// Info is its current configuration, nil when it is not available.
 type IfaceRow struct {
 	Iface  string
 	RxRate float64
 	TxRate float64
 	At     time.Time
+	Info   *domain.InterfaceInfo
 }
 
 // PingRow is the newest probe result of one target.
@@ -97,13 +100,19 @@ type Loader struct {
 	reader    *store.Reader
 	storePath string
 	clock     func() time.Time
+	ifaces    InterfaceLister
 }
+
+// InterfaceLister reads the current configuration of the host interfaces.
+type InterfaceLister func(ctx context.Context) ([]domain.InterfaceInfo, error)
 
 // LoaderOptions configures a Loader. Reader is required and must be read-only.
 type LoaderOptions struct {
 	Reader    *store.Reader
 	StorePath string
 	Clock     func() time.Time // default time.Now
+	// Interfaces adds the live interface configuration to the rows; optional.
+	Interfaces InterfaceLister
 }
 
 // NewLoader builds a Loader from opts.
@@ -115,7 +124,8 @@ func NewLoader(opts LoaderOptions) (*Loader, error) {
 	if clock == nil {
 		clock = time.Now
 	}
-	return &Loader{reader: opts.Reader, storePath: opts.StorePath, clock: clock}, nil
+	return &Loader{reader: opts.Reader, storePath: opts.StorePath, clock: clock,
+		ifaces: opts.Interfaces}, nil
 }
 
 // Load reads every section from the reader. The first failure aborts the
@@ -147,6 +157,7 @@ func (l *Loader) Load(ctx context.Context) (Snapshot, error) {
 	if snap.Interfaces, err = loadInterfaces(ctx, r); err != nil {
 		return Snapshot{}, err
 	}
+	l.addInterfaceInfo(ctx, snap.Interfaces)
 	if snap.Ping, err = loadPing(ctx, r); err != nil {
 		return Snapshot{}, err
 	}

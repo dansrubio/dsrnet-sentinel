@@ -5,10 +5,10 @@
 > herramienta se marca como completada sin implementación real probada.
 
 - **Última actualización:** 2026-12-21
-- **Fase actual:** Fase 1 completada; siguiente: Fase 2 — Sistema de monitorización
-- **Última tarea completada:** rediseño de la interfaz a 8 pestañas + Configuration & About, verificada en pantalla real (Wayland/niri)
-- **Herramienta en desarrollo:** ninguna (entre fases)
-- **Próxima acción concreta:** servicios de recolección de la Fase 2 (interfaces completas, conexiones, procesos, rutas, ARP)
+- **Fase actual:** Fase 2 — Sistema de monitorización (en curso)
+- **Última tarea completada:** Fase 2, paso 1: estado, MAC, MTU y direcciones IP/máscara en Network Interfaces (tests y compilación; sin verificación en pantalla)
+- **Herramienta en desarrollo:** Network Interfaces
+- **Próxima acción concreta:** gateway por interfaz (lectura de rutas en `modules/platform`)
 
 ---
 
@@ -142,7 +142,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Network Interfaces | [~] | Listado con velocidades ↓/↑ real; faltan IP/MAC/MTU/UP-DOWN |
+| Network Interfaces | [~] | Velocidades ↓/↑, estado, MAC, MTU e IP/máscara (CIDR) reales; falta gateway |
 | Dispositivos LAN | [x] | Hostname/IP/MAC/interfaz/fabricante (antes: pestaña propia) |
 | Connections Monitor | [ ] | Fase 2: TCP/UDP, puertos, PID/proceso (netlink) |
 | Processes Monitor | [ ] | Fase 2: consumo y conexiones por proceso |
@@ -351,8 +351,7 @@ Todas las marcadas `[ ]`/`[~]` en la sección 7 de este documento.
 
 ## 14. Próximos pasos
 
-1. Fase 2: servicios de recolección para Interfaces completas (IP/MAC/MTU/
-   UP-DOWN/gateway/máscara), Connections Monitor (TCP/UDP con PID y proceso) y
+1. Fase 2: gateway por interfaz; después, Connections Monitor (TCP/UDP con PID y proceso) y
    Processes Monitor (netlink/`/proc`), Routing Table y ARP/Neighbor Inspector.
 2. Gráfica de tráfico del Dashboard con historial incremental limitado
    (sin reconstruir widgets en cada refresco).

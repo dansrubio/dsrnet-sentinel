@@ -1,11 +1,13 @@
 // modules/app/text_es_test.go
 // Tests for the Spanish display texts of the native GUI.
-// Uses only the standard library; no window is opened.
+// Depends on modules/domain and the standard library; no window is opened.
 package main
 
 import (
 	"testing"
 	"time"
+
+	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
 )
 
 func TestRelativeES(t *testing.T) {
@@ -54,5 +56,22 @@ func TestDecimalES(t *testing.T) {
 func TestJoinNonEmpty(t *testing.T) {
 	if got := joinNonEmpty(" · ", "a", "", "b"); got != "a · b" {
 		t.Errorf("joinNonEmpty = %q, want %q", got, "a · b")
+	}
+}
+
+func TestIfaceDetailES(t *testing.T) {
+	got := ifaceDetailES(&domain.InterfaceInfo{
+		Up: true, Running: true, MAC: "aa:bb:cc:dd:ee:ff", MTU: 1500,
+		Addrs: []string{"192.168.1.10/24", "fe80::1/64"},
+	})
+	want := "Activa · MAC aa:bb:cc:dd:ee:ff · MTU 1500\n192.168.1.10/24, fe80::1/64"
+	if got != want {
+		t.Errorf("got %q, want %q", got, want)
+	}
+	if got := ifaceDetailES(&domain.InterfaceInfo{Up: true, MTU: 1500}); got != "Sin enlace · MTU 1500" {
+		t.Errorf("no link: got %q", got)
+	}
+	if got := ifaceDetailES(nil); got != "" {
+		t.Errorf("nil: got %q, want empty", got)
 	}
 }

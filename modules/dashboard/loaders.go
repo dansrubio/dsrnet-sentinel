@@ -91,6 +91,27 @@ func loadInterfaces(ctx context.Context, r *store.Reader) ([]IfaceRow, error) {
 	return rows, nil
 }
 
+// addInterfaceInfo completes the rows with the live configuration. A failed
+// read leaves Info nil: the stored rates are still worth showing.
+func (l *Loader) addInterfaceInfo(ctx context.Context, rows []IfaceRow) {
+	if l.ifaces == nil {
+		return
+	}
+	infos, err := l.ifaces(ctx)
+	if err != nil {
+		return
+	}
+	byName := make(map[string]domain.InterfaceInfo, len(infos))
+	for _, info := range infos {
+		byName[info.Name] = info
+	}
+	for i := range rows {
+		if info, ok := byName[rows[i].Iface]; ok {
+			rows[i].Info = &info
+		}
+	}
+}
+
 // loadPing reads the newest probe samples per ping target.
 func loadPing(ctx context.Context, r *store.Reader) ([]PingRow, error) {
 	byMetric := make(map[string]map[string]domain.Metric, 4)

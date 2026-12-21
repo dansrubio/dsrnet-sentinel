@@ -153,6 +153,7 @@ func (a *app) updateResumen(snap dashboard.Snapshot, now time.Time) {
 type ifaceRowW struct {
 	root   *gtkui.Box
 	name   *gtkui.Label
+	detail *gtkui.Label
 	rx, tx rateRow
 }
 
@@ -184,7 +185,10 @@ func newIfaceRow() ifaceRowW {
 	root := gtkui.NewBox(true, 4)
 	rx, tx := newRateRow(), newRateRow()
 	row := ifaceRowW{root: root, name: newLabel("", "row-title"), rx: rx, tx: tx}
+	row.detail = newLabel("", "dim")
+	row.detail.SetWrap(true)
 	root.Append(row.name)
+	root.Append(row.detail)
 	root.Append(rx.box())
 	root.Append(tx.box())
 	return row
@@ -223,6 +227,8 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 		row := a.ifaceRows[i]
 		row.root.SetVisible(true)
 		row.name.SetText(f.Iface)
+		row.detail.SetText(ifaceDetailES(f.Info))
+		row.detail.SetVisible(f.Info != nil)
 		row.rx.label.SetText("↓ " + dashboard.FormatRate(f.RxRate))
 		row.tx.label.SetText("↑ " + dashboard.FormatRate(f.TxRate))
 		row.rx.bar.SetFraction(barFraction(f.RxRate, maxRx))
