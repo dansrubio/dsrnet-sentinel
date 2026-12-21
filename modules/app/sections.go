@@ -162,8 +162,9 @@ type pingRowW struct {
 	state          *gtkui.Label
 }
 
-func (a *app) buildRed() *gtkui.Box {
-	box := pageBox()
+// buildRedInto appends the interfaces and ping blocks to box (the Network
+// tab page, shared with the devices block).
+func (a *app) buildRedInto(box *gtkui.Box) {
 	box.Append(newLabel("Interfaces de red", "section-title"))
 	a.ifaceBox = gtkui.NewBox(true, 14)
 	box.Append(a.ifaceBox)
@@ -177,7 +178,6 @@ func (a *app) buildRed() *gtkui.Box {
 	a.pingEmpty = newLabel("Todavía no hay comprobaciones de conexión.", "dim")
 	a.pingEmpty.SetWrap(true)
 	box.Append(a.pingEmpty)
-	return box
 }
 
 func newIfaceRow() ifaceRowW {
@@ -264,15 +264,14 @@ type deviceRowW struct {
 	title, detail *gtkui.Label
 }
 
-func (a *app) buildDevices() *gtkui.Box {
-	box := pageBox()
+// buildDevicesInto appends the LAN devices block to box (the Network tab page).
+func (a *app) buildDevicesInto(box *gtkui.Box) {
 	box.Append(newLabel("Dispositivos en la red local", "section-title"))
 	a.devBox = gtkui.NewBox(true, 14)
 	box.Append(a.devBox)
 	a.devEmpty = newLabel("No se han detectado dispositivos. Aparecerán aquí cuando sentineld escanee la red local.", "dim")
 	a.devEmpty.SetWrap(true)
 	box.Append(a.devEmpty)
-	return box
 }
 
 func newDeviceRow() deviceRowW {
@@ -316,7 +315,7 @@ func (a *app) updateDevices(snap dashboard.Snapshot, now time.Time) {
 
 func (a *app) buildUso() *gtkui.Box {
 	box := pageBox()
-	box.Append(newLabel("Uso de datos", "section-title"))
+	box.Append(newLabel("Monitor de tráfico", "section-title"))
 	a.usoDayRx, a.usoDayTx = a.addUsagePair(box, "Hoy")
 	a.usoMonthRx, a.usoMonthTx = a.addUsagePair(box, "Este mes")
 	a.usoProjRx, a.usoProjTx = a.addUsagePair(box, "Proyección a fin de mes")
@@ -368,7 +367,7 @@ type eventRowW struct {
 
 func (a *app) buildEventos() *gtkui.Box {
 	box := pageBox()
-	box.Append(newLabel("Eventos", "section-title"))
+	box.Append(newLabel("Eventos y alertas", "section-title"))
 	a.evSummary = newLabel("", "")
 	box.Append(a.evSummary)
 	a.evBox = gtkui.NewBox(true, 14)

@@ -12,11 +12,13 @@ package gtkui
 // Trampolines: C callbacks forward to the exported Go functions below.
 extern void goActivate(void *data);
 extern void goButtonClicked(void *data);
+extern void goCheckToggled(void *data);
 extern gboolean goCloseRequest(void *data);
 extern gboolean goTick(void *data);
 
 static void activate_cb(GtkApplication *app, void *data) { goActivate(data); }
 static void clicked_cb(GtkButton *btn, void *data) { goButtonClicked(data); }
+static void toggled_cb(GtkCheckButton *btn, void *data) { goCheckToggled(data); }
 static gboolean close_cb(GtkWindow *win, void *data) { return goCloseRequest(data); }
 static gboolean tick_cb(void *data) { return goTick(data); }
 
@@ -26,18 +28,24 @@ static void connect_activate(void *app) {
 static void connect_clicked(void *btn, void *data) {
 	g_signal_connect(btn, "clicked", G_CALLBACK(clicked_cb), data);
 }
+static void connect_toggled(void *btn, void *data) {
+	g_signal_connect(btn, "toggled", G_CALLBACK(toggled_cb), data);
+}
 static void connect_close_request(void *win, void *data) {
 	g_signal_connect(win, "close-request", G_CALLBACK(close_cb), data);
 }
 static void add_timeout(int ms) {
 	g_timeout_add(ms, (GSourceFunc)tick_cb, NULL);
 }
+static GtkCssProvider *app_css_provider = NULL;
 static void add_css_for_display(const char *css) {
-	GtkCssProvider *provider = gtk_css_provider_new();
-	gtk_css_provider_load_from_string(provider, css);
-	gtk_style_context_add_provider_for_display(
-		gdk_display_get_default(), GTK_STYLE_PROVIDER(provider),
-		GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	if (app_css_provider == NULL) {
+		app_css_provider = gtk_css_provider_new();
+		gtk_style_context_add_provider_for_display(
+			gdk_display_get_default(), GTK_STYLE_PROVIDER(app_css_provider),
+			GTK_STYLE_PROVIDER_PRIORITY_APPLICATION);
+	}
+	gtk_css_provider_load_from_string(app_css_provider, css);
 }
 */
 import "C"
@@ -52,6 +60,7 @@ var (
 	activateFn      func()
 	clickedHandlers = make(map[unsafe.Pointer]func())
 	closeHandlers   = make(map[unsafe.Pointer]func() bool)
+	toggledHandlers = make(map[unsafe.Pointer]func())
 	tickFn          func() bool
 )
 
@@ -65,6 +74,13 @@ func goActivate(data unsafe.Pointer) {
 //export goButtonClicked
 func goButtonClicked(data unsafe.Pointer) {
 	if fn := clickedHandlers[data]; fn != nil {
+		fn()
+	}
+}
+
+//export goCheckToggled
+func goCheckToggled(data unsafe.Pointer) {
+	if fn := toggledHandlers[data]; fn != nil {
 		fn()
 	}
 }
@@ -139,7 +155,8 @@ func (w *Widget) SetTooltipText(text string) {
 }
 
 // AddCSS loads a CSS snippet and applies it application-wide for the
-// default display. The provider lives as long as the application.
+// default display. A single provider is reused: calling AddCSS again
+// replaces the previous stylesheet (used to switch light/dark themes).
 func (w *Widget) AddCSS(css string) {
 	cs := C.CString(css)
 	defer C.free(unsafe.Pointer(cs))
@@ -203,6 +220,73 @@ func NewButtonWithLabel(text string) *Button {
 func (b *Button) ConnectClicked(f func()) {
 	clickedHandlers[b.p] = f
 	C.connect_clicked(b.p, b.p)
+}
+
+// --- CheckButton ---
+
+// CheckButton wraps a GtkCheckButton.
+type CheckButton struct{ Widget }
+
+func NewCheckButtonWithLabel(text string) *CheckButton {
+	cs := cString(text)
+	defer freeString(cs)
+	return &CheckButton{Widget{p: unsafe.Pointer(C.gtk_check_button_new_with_label(cs))}}
+}
+
+func (c *CheckButton) SetActive(active bool) {
+	C.gtk_check_button_set_active((*C.GtkCheckButton)(c.p), cBool(active))
+}
+
+func (c *CheckButton) GetActive() bool {
+	return C.gtk_check_button_get_active((*C.GtkCheckButton)(c.p)) == C.TRUE
+}
+
+// ConnectToggled registers f to run when the checked state changes.
+func (c *CheckButton) ConnectToggled(f func()) {
+	toggledHandlers[c.p] = f
+	C.connect_toggled(c.p, c.p)
+}
+
+// --- LinkButton ---
+
+// LinkButton wraps a GtkLinkButton: a clickable label that opens uri in
+// the default browser (handled by GTK, no shell-out needed).
+type LinkButton struct{ Widget }
+
+func NewLinkButtonWithURI(uri, text string) *LinkButton {
+	cu := cString(uri)
+	defer freeString(cu)
+	ct := cString(text)
+	defer freeString(ct)
+	return &LinkButton{Widget{p: unsafe.Pointer(C.gtk_link_button_new_with_label(cu, ct))}}
+}
+
+// --- Frame ---
+
+// Frame wraps a GtkFrame: a titled block grouping related widgets.
+type Frame struct{ Widget }
+
+func NewFrame(title string) *Frame {
+	ct := cString(title)
+	defer freeString(ct)
+	return &Frame{Widget{p: unsafe.Pointer(C.gtk_frame_new(ct))}}
+}
+
+func (f *Frame) SetChild(child Widgetter) {
+	C.gtk_frame_set_child((*C.GtkFrame)(f.p), child.gtkWidget().c())
+}
+
+// --- Separator ---
+
+// Separator wraps a GtkSeparator.
+type Separator struct{ Widget }
+
+func NewSeparator(vertical bool) *Separator {
+	var orientation C.GtkOrientation = C.GTK_ORIENTATION_HORIZONTAL
+	if vertical {
+		orientation = C.GTK_ORIENTATION_VERTICAL
+	}
+	return &Separator{Widget{p: unsafe.Pointer(C.gtk_separator_new(orientation))}}
 }
 
 // --- Box ---

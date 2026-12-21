@@ -21,6 +21,10 @@ import (
 // appID is the desktop application id of the GUI.
 const appID = "io.github.dansrubio.dsrnet-sentinel"
 
+// version is the application version shown in Configuration & About; it is
+// overridden at link time when available (-X main.version=...).
+var version = "dev"
+
 func main() {
 	configPath := flag.String("config", "", "configuration file (default: XDG config directory)")
 	flag.Parse()

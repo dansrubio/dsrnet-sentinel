@@ -13,8 +13,13 @@ import (
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
 
-// refreshInterval is how often the sections reload in the background.
-const refreshInterval = 2000 * time.Millisecond
+// tickInterval is the fixed central timer tick. The data reload interval
+// (1, 2 or 5 seconds, default 1) is a multiple of this tick and can be
+// changed from Configuration & About without recreating timers.
+const tickInterval = 1000 * time.Millisecond
+
+// defaultRefreshSecs is the data reload interval until the user changes it.
+const defaultRefreshSecs = 1
 
 // app holds the window widgets and the data source. Widget rows for the
 // variable-length sections are created on demand and reused, hiding the
@@ -45,14 +50,27 @@ type app struct {
 	evBox                                                *gtkui.Box
 	evEmpty                                              *gtkui.Label
 	evRows                                               []eventRowW
+
+	// Central refresh state (single timer for the whole window).
+	tickCount   int
+	refreshSecs int
+	paused      bool
+	theme       string
+
+	wifiList, wifiEmpty             *gtkui.Label
+	stUsage, stEvents, stPing       *gtkui.Label
+	cfgIntervalLabel, cfgThemeLabel *gtkui.Label
+	cfgAuto                         *gtkui.CheckButton
 }
 
 // buildWindow creates the window content once, on first activation.
 func (a *app) buildWindow(gtkApp *gtkui.Application) {
 	win := gtkui.NewApplicationWindow(gtkApp)
-	win.SetTitle("dsrnet-sentinel")
-	win.SetDefaultSize(1060, 660)
+	win.SetTitle("Network Inspector")
+	win.SetDefaultSize(1140, 700)
 	a.win = win
+	a.refreshSecs = defaultRefreshSecs
+	a.theme = "auto"
 
 	header := gtkui.NewHeaderBar()
 	refreshBtn := gtkui.NewButtonFromIconName("view-refresh")
@@ -63,14 +81,22 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 	header.PackEnd(a.statusLabel)
 	win.SetTitlebar(header)
 
-	win.AddCSS(cssText)
+	win.AddCSS(cssForTheme(a.theme))
+
+	network := pageBox()
+	a.buildRedInto(network)
+	network.Append(gtkui.NewSeparator(false))
+	a.buildDevicesInto(network)
 
 	stack := gtkui.NewStack()
-	stack.AddTitled(scrolledPage(a.buildResumen()), "resumen", "Resumen")
-	stack.AddTitled(scrolledPage(a.buildRed()), "red", "Red")
-	stack.AddTitled(scrolledPage(a.buildDevices()), "dispositivos", "Dispositivos")
-	stack.AddTitled(scrolledPage(a.buildUso()), "uso", "Uso")
-	stack.AddTitled(scrolledPage(a.buildEventos()), "eventos", "Eventos")
+	stack.AddTitled(scrolledPage(a.buildResumen()), "dashboard", "Dashboard")
+	stack.AddTitled(scrolledPage(network), "network", "Network")
+	stack.AddTitled(scrolledPage(a.buildUso()), "traffic", "Traffic")
+	stack.AddTitled(scrolledPage(a.buildDiagnostics()), "diagnostics", "Diagnostics")
+	stack.AddTitled(scrolledPage(a.buildWifi()), "wifi", "Wi-Fi")
+	stack.AddTitled(scrolledPage(a.buildEventos()), "security", "Security")
+	stack.AddTitled(scrolledPage(a.buildStats()), "statistics", "Statistics")
+	stack.AddTitled(scrolledPage(a.buildConfig()), "config", "Configuration & About")
 	stack.SetHExpand(true)
 
 	sidebar := gtkui.NewStackSidebar()
@@ -91,25 +117,62 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 
 	win.Present()
 	a.refresh()
-	gtkui.TimeoutAdd(int(refreshInterval.Milliseconds()), func() bool {
-		a.refresh()
+	gtkui.TimeoutAdd(int(tickInterval.Milliseconds()), func() bool {
+		a.tick()
 		return true
 	})
 }
 
-const cssText = `
+// tick is the single central timer callback: it reloads the data every
+// refreshSecs ticks (skipped entirely while paused) without ever stacking
+// loads, because each reload is synchronous and short.
+func (a *app) tick() {
+	a.tickCount++
+	if a.paused {
+		return
+	}
+	if a.refreshSecs <= 1 || a.tickCount%a.refreshSecs == 0 {
+		a.refresh()
+	}
+}
+
+const cssBase = `
 .title-big { font-size: 28px; font-weight: bold; }
 .section-title { font-size: 19px; font-weight: bold; }
 .row-title { font-weight: bold; }
 .stat-value { font-size: 22px; font-weight: bold; }
 .dim { opacity: 0.72; font-size: 92%; }
-.ok { color: #2e7d32; }
-.bad { color: #c62828; }
-@media (prefers-color-scheme: dark) {
-  .ok { color: #7cc47f; }
-  .bad { color: #e57373; }
-}
+.card-title { font-weight: bold; }
+frame { padding: 4px; }
 `
+
+// cssForTheme returns the stylesheet for "auto" (follows the system),
+// "light" or "dark". Only the state colours differ between themes; the
+// rest of the palette comes from the system GTK theme.
+func cssForTheme(theme string) string {
+	switch theme {
+	case "light":
+		return cssBase + ".ok { color: #2e7d32; }\n.bad { color: #c62828; }\n"
+	case "dark":
+		return cssBase + ".ok { color: #7cc47f; }\n.bad { color: #e57373; }\n"
+	default:
+		return cssBase + ".ok { color: #2e7d32; }\n.bad { color: #c62828; }\n" +
+			"@media (prefers-color-scheme: dark) {\n" +
+			"  .ok { color: #7cc47f; }\n  .bad { color: #e57373; }\n}\n"
+	}
+}
+
+// applyTheme swaps the stylesheet (the single CSS provider is reloaded).
+func (a *app) applyTheme(theme string) {
+	a.theme = theme
+	if a.win != nil {
+		a.win.AddCSS(cssForTheme(theme))
+	}
+	names := map[string]string{"auto": "Automático", "light": "Claro", "dark": "Oscuro"}
+	if a.cfgThemeLabel != nil {
+		a.cfgThemeLabel.SetText("Tema actual: " + names[theme])
+	}
+}
 
 // refresh reloads every section. A missing store or a read error is shown to
 // the user in plain language instead of failing silently.
@@ -134,6 +197,8 @@ func (a *app) refresh() {
 	a.updateDevices(snap, now)
 	a.updateUso(snap)
 	a.updateEventos(snap)
+	a.updateWifi(snap)
+	a.updateStats(snap)
 	if snap.Stale {
 		a.statusLabel.SetText("Sin datos recientes")
 	} else {
@@ -156,6 +221,8 @@ func (a *app) showNoData(err error) {
 	a.updateDevices(empty, time.Now())
 	a.updateUso(empty)
 	a.updateEventos(empty)
+	a.updateWifi(empty)
+	a.updateStats(empty)
 }
 
 // showLoadError keeps the last shown data and reports the failure.

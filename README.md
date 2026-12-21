@@ -93,9 +93,12 @@ make build
 | `make headers` | Check the file headers.             |
 | `make clean`   | Remove `dist/`.                     |
 
-The native GUI is a separate optional binary (`dist/dsrnet-sentinel-app`),
-built with CGO against GTK 4; the `sentinel` and `sentineld` binaries stay
-`CGO_ENABLED=0`. Run it with `sentinel gui` or launch the binary directly.
+The native GUI is **Network Inspector**, a separate optional binary
+(`dist/dsrnet-sentinel-app`), built with CGO against GTK 4; the `sentinel`
+and `sentineld` binaries stay `CGO_ENABLED=0`. Run it with `sentinel gui` or
+launch the binary directly. Its eight tabs (Dashboard, Network, Traffic,
+Diagnostics, Wi-Fi, Security, Statistics, Configuration & About) are tracked
+in `DEVELOPMENT_PROGRESS.md`.
 
 Linux is the target platform. Windows binaries are built to keep the code
 portable.
