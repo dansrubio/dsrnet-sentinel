@@ -37,3 +37,5 @@ CREATE TABLE IF NOT EXISTS geo_cache (
     expires_at   INTEGER NOT NULL
 );
 CREATE INDEX IF NOT EXISTS idx_geo_cache_expires ON geo_cache(expires_at);
+
+CREATE INDEX IF NOT EXISTS idx_metrics_ts ON metrics(ts);

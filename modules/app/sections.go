@@ -1,15 +1,35 @@
 // modules/app/sections.go
-// The window sections (Resumen, Red, Dispositivos, Uso, Eventos) and their refresh.
-// Used by window.go; depends on modules/dashboard and the minimal GTK binding (gtkui).
+// The monitoring pages (overview, network, connections, processes, routes, neighbors, devices, traffic) and refresh.
+// Used by window.go; depends on text.go, i18n.go, modules/dashboard and the minimal GTK binding (gtkui).
 package main
 
 import (
+	"context"
 	"fmt"
+	"net"
+	"strings"
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
 	"github.com/dansrubio/dsrnet-sentinel/modules/dashboard"
+	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
 )
+
+// maxConnectionRows caps how many sockets are rendered; the summary says when
+// the list is cut. Widgets are reused, so the cap also bounds the layout.
+const maxConnectionRows = 200
+
+// maxProcessRows caps how many processes are rendered; the summary says when
+// the list is cut.
+const maxProcessRows = 200
+
+// maxRouteRows caps how many routes are rendered; the summary says when the
+// list is cut.
+const maxRouteRows = 200
+
+// maxNeighborRows caps how many neighbour entries are rendered; the summary
+// says when the list is cut.
+const maxNeighborRows = 200
 
 // --- small widget helpers ---------------------------------------------------
 
@@ -17,21 +37,53 @@ import (
 func newLabel(text, class string) *gtkui.Label {
 	l := gtkui.NewLabel(text)
 	l.SetXAlign(0)
-	if class != "" {
-		l.AddCSSClass(class)
+	for _, c := range strings.Fields(class) {
+		l.AddCSSClass(c)
 	}
 	return l
 }
 
 // pageBox is the padded vertical container of a section page.
 func pageBox() *gtkui.Box {
-	box := gtkui.NewBox(true, 16)
+	box := gtkui.NewBox(true, 12)
 	box.SetMarginTop(20)
 	box.SetMarginBottom(20)
-	box.SetMarginStart(20)
-	box.SetMarginEnd(20)
+	box.SetMarginStart(28)
+	box.SetMarginEnd(28)
 	box.SetHExpand(true)
+	box.SetVExpand(true)
 	return box
+}
+
+// page is a pageBox headed by the title and subtitle of the named section.
+func (a *app) page(name string) *gtkui.Box {
+	box := pageBox()
+	head := gtkui.NewBox(true, 2)
+	head.Append(newLabel(a.tr("nav."+name), "page-title"))
+	head.Append(newWrapLabel(a.tr("sub."+name), "dim"))
+	box.Append(head)
+	return box
+}
+
+// card is the rounded surface every block of content sits on.
+func card() *gtkui.Box {
+	box := gtkui.NewBox(true, 8)
+	box.AddCSSClass("card")
+	return box
+}
+
+// titledCard is a card with a heading.
+func titledCard(title string) *gtkui.Box {
+	box := card()
+	box.Append(newLabel(title, "card-title"))
+	return box
+}
+
+// newWrapLabel is newLabel for text that may need several lines.
+func newWrapLabel(text, class string) *gtkui.Label {
+	l := newLabel(text, class)
+	l.SetWrap(true)
+	return l
 }
 
 // scrolledPage wraps a section container in its own scrolling page.
@@ -41,18 +93,31 @@ func scrolledPage(child *gtkui.Box) *gtkui.ScrolledWindow {
 	return sw
 }
 
-// rateRow is a "label + bar" pair used for rates and usage amounts.
+// newRateRow is a "label + bar" pair used for rates and usage amounts.
 type rateRow struct {
 	label *gtkui.Label
 	bar   *gtkui.ProgressBar
 }
 
-func newRateRow() rateRow {
+func newRateRow(kind string) rateRow {
 	label := newLabel("", "")
 	bar := gtkui.NewProgressBar()
 	bar.SetShowText(false)
+	if kind != "" {
+		bar.AddCSSClass(kind)
+	}
+	label.SetSizeRequest(150, -1)
 	bar.SetHExpand(true)
 	return rateRow{label: label, bar: bar}
+}
+
+// newChart creates a chart wired to the current light or dark palette.
+func (a *app) newChart(height int) *gtkui.Chart {
+	chart := gtkui.NewChart(height, true)
+	first, second, grid := chartPalette(a.theme)
+	chart.SetColors(first, second, grid)
+	a.charts = append(a.charts, chart)
+	return chart
 }
 
 func (r rateRow) box() *gtkui.Box {
@@ -84,63 +149,421 @@ func barFraction(v, max float64) float64 {
 	return f
 }
 
-// --- Resumen ----------------------------------------------------------------
+// trafficChartW is the reusable traffic chart card of the overview and
+// traffic pages. The big current values sit to the left of the chart.
+type trafficChartW struct {
+	chart        *gtkui.Chart
+	empty        *gtkui.Label
+	meta         *gtkui.Label
+	rxNow, txNow *gtkui.Label
+}
+
+// metricTile builds one large coloured metric box for the left side of a chart.
+func metricTile(title, valueClass string) (*gtkui.Box, *gtkui.Label) {
+	tile := gtkui.NewBox(true, 4)
+	tile.AddCSSClass("metric-tile")
+	tile.SetVExpand(true)
+	tile.Append(newLabel(title, "dim"))
+	value := newLabel("—", "metric-value "+valueClass)
+	tile.Append(value)
+	return tile, value
+}
+
+// addTrafficChart appends a download/upload chart card to box.
+func (a *app) addTrafficChart(box *gtkui.Box, titleKey, subKey string) trafficChartW {
+	block := titledCard(a.tr(titleKey))
+	block.AddCSSClass("chart-card")
+	block.SetVExpand(true)
+	block.Append(newWrapLabel(a.tr(subKey), "dim"))
+
+	body := gtkui.NewBox(false, 20)
+	body.SetVExpand(true)
+	left := gtkui.NewBox(true, 12)
+	left.SetSizeRequest(230, -1)
+	left.SetHomogeneous(true)
+	left.SetVExpand(true)
+	rxTile, rxNow := metricTile("↓ "+a.tr("chart.legendRx"), "rx")
+	txTile, txNow := metricTile("↑ "+a.tr("chart.legendTx"), "tx")
+	left.Append(rxTile)
+	left.Append(txTile)
+
+	right := gtkui.NewBox(true, 6)
+	right.SetHExpand(true)
+	right.SetVExpand(true)
+	chart := a.newChart(220)
+	chart.SetVisible(false)
+	right.Append(chart)
+	empty := newWrapLabel(a.tr("chart.empty"), "dim")
+	right.Append(empty)
+	meta := newWrapLabel("", "dim")
+	right.Append(meta)
+
+	body.Append(left)
+	body.Append(right)
+	block.Append(body)
+	box.Append(block)
+	return trafficChartW{chart: chart, empty: empty, meta: meta, rxNow: rxNow, txNow: txNow}
+}
+
+// updateTrafficChart redraws a traffic chart from the stored history.
+func (a *app) updateTrafficChart(c trafficChartW, history []dashboard.TrafficPoint) {
+	if c.chart == nil {
+		return
+	}
+	if len(history) == 0 {
+		c.chart.SetVisible(false)
+		c.empty.SetVisible(true)
+		c.meta.SetText("")
+		c.rxNow.SetText("—")
+		c.txNow.SetText("—")
+		return
+	}
+	rx := make([]float64, len(history))
+	tx := make([]float64, len(history))
+	var max, peakRx, peakTx float64
+	for i, p := range history {
+		rx[i], tx[i] = p.RxRate, p.TxRate
+		if p.RxRate > peakRx {
+			peakRx = p.RxRate
+		}
+		if p.TxRate > peakTx {
+			peakTx = p.TxRate
+		}
+		if p.RxRate > max {
+			max = p.RxRate
+		}
+		if p.TxRate > max {
+			max = p.TxRate
+		}
+	}
+	c.chart.SetSeries(rx, tx, max)
+	c.chart.SetVisible(true)
+	c.empty.SetVisible(false)
+	last := history[len(history)-1]
+	c.rxNow.SetText(dashboard.FormatRate(last.RxRate))
+	c.txNow.SetText(dashboard.FormatRate(last.TxRate))
+	c.meta.SetText(a.tr("chart.trafficMeta", len(history),
+		dashboard.FormatRate(peakRx), dashboard.FormatRate(peakTx)))
+}
+
+// latencyChartW is the ping latency history chart card.
+type latencyChartW struct {
+	chart *gtkui.Chart
+	empty *gtkui.Label
+	meta  *gtkui.Label
+	now   *gtkui.Label
+}
+
+// addLatencyChart appends the latency history chart card to box.
+func (a *app) addLatencyChart(box *gtkui.Box) latencyChartW {
+	block := titledCard(a.tr("chart.latencyTitle"))
+	block.AddCSSClass("chart-card")
+	block.SetVExpand(true)
+	block.Append(newWrapLabel(a.tr("chart.latencySub"), "dim"))
+
+	body := gtkui.NewBox(false, 20)
+	body.SetVExpand(true)
+	left := gtkui.NewBox(true, 12)
+	left.SetSizeRequest(230, -1)
+	left.SetVExpand(true)
+	tile, now := metricTile("● "+a.tr("chart.legendLatency"), "accent")
+	left.Append(tile)
+
+	right := gtkui.NewBox(true, 6)
+	right.SetHExpand(true)
+	right.SetVExpand(true)
+	chart := a.newChart(180)
+	chart.SetVisible(false)
+	right.Append(chart)
+	empty := newWrapLabel(a.tr("chart.empty"), "dim")
+	right.Append(empty)
+	meta := newWrapLabel("", "dim")
+	right.Append(meta)
+
+	body.Append(left)
+	body.Append(right)
+	block.Append(body)
+	box.Append(block)
+	return latencyChartW{chart: chart, empty: empty, meta: meta, now: now}
+}
+
+// updateLatencyChart redraws the average latency history.
+func (a *app) updateLatencyChart(c latencyChartW, history []dashboard.LatencyPoint) {
+	if c.chart == nil {
+		return
+	}
+	if len(history) == 0 {
+		c.chart.SetVisible(false)
+		c.empty.SetVisible(true)
+		c.meta.SetText("")
+		c.now.SetText("—")
+		return
+	}
+	values := make([]float64, len(history))
+	max := 0.0
+	for i, p := range history {
+		values[i] = p.RTTMS
+		if p.RTTMS > max {
+			max = p.RTTMS
+		}
+	}
+	c.chart.SetSeries(values, nil, max)
+	c.chart.SetVisible(true)
+	c.empty.SetVisible(false)
+	l := a.prefs.Language
+	c.now.SetText(l.decimal(history[len(history)-1].RTTMS) + " ms")
+	c.meta.SetText(a.tr("chart.latencyMeta", len(history), l.decimal(max)))
+}
+
+// --- Overview ----------------------------------------------------------------
+
+// ipAddress is one copyable address inside an IP group card.
+type ipAddress struct {
+	display, ip, family string
+}
+
+// ipGroup is one network or connection box of the overview IP section: the
+// public internet address or the addresses of one local interface.
+type ipGroup struct {
+	key, title, subtitle, icon string
+	addresses                  []ipAddress
+}
+
+// ipFamily names the address family of a literal IP, or "" when invalid.
+func ipFamily(ip string) string {
+	parsed := net.ParseIP(ip)
+	switch {
+	case parsed == nil:
+		return ""
+	case parsed.To4() != nil:
+		return "IPv4"
+	default:
+		return "IPv6"
+	}
+}
+
+// ifaceIcon picks a representative icon from the interface name.
+func ifaceIcon(name string) string {
+	n := strings.ToLower(name)
+	switch {
+	case strings.HasPrefix(n, "wl"):
+		return "network-wireless-symbolic"
+	case strings.HasPrefix(n, "tun"), strings.HasPrefix(n, "tap"), strings.HasPrefix(n, "wg"),
+		strings.HasPrefix(n, "nordlynx"), strings.HasPrefix(n, "tailscale"),
+		strings.HasPrefix(n, "zt"), strings.HasPrefix(n, "ppp"):
+		return "network-vpn-symbolic"
+	default:
+		return "network-wired-symbolic"
+	}
+}
+
+// ipGroups groups the public address and each local interface into cards.
+// Non-loopback interfaces come first and the loopback one last.
+func (a *app) ipGroups(snap dashboard.Snapshot) []ipGroup {
+	groups := make([]ipGroup, 0, len(snap.Interfaces)+1)
+	if snap.PublicIP != "" {
+		sub := a.tr("overview.publicSub")
+		if snap.Geo != "" {
+			sub = a.tr("overview.location", snap.Geo)
+		}
+		groups = append(groups, ipGroup{
+			key:      "public",
+			title:    a.tr("overview.publicNetwork"),
+			subtitle: sub,
+			icon:     "network-workgroup-symbolic",
+			addresses: []ipAddress{{
+				display: snap.PublicIP, ip: snap.PublicIP, family: ipFamily(snap.PublicIP),
+			}},
+		})
+	}
+	var loop []ipGroup
+	for _, f := range snap.Interfaces {
+		if f.Info == nil {
+			continue
+		}
+		addrs := make([]ipAddress, 0, len(f.Info.Addrs))
+		for _, raw := range f.Info.Addrs {
+			ip := hostOnly(raw)
+			if ip == "" {
+				continue
+			}
+			addrs = append(addrs, ipAddress{display: ip, ip: ip, family: ipFamily(ip)})
+		}
+		if len(addrs) == 0 {
+			continue
+		}
+		group := ipGroup{
+			key:       f.Iface,
+			title:     f.Iface,
+			subtitle:  a.prefs.Language.ifaceSummary(f.Info),
+			icon:      ifaceIcon(f.Iface),
+			addresses: addrs,
+		}
+		if strings.HasPrefix(f.Iface, "lo") {
+			loop = append(loop, group)
+		} else {
+			groups = append(groups, group)
+		}
+	}
+	return append(groups, loop...)
+}
+
+// ipGroupsSignature encodes the rendered groups so the flow box is only
+// rebuilt when their content actually changes.
+func ipGroupsSignature(groups []ipGroup) string {
+	var b strings.Builder
+	for _, g := range groups {
+		b.WriteString(g.key)
+		b.WriteByte(0)
+		b.WriteString(g.title)
+		b.WriteByte(0)
+		b.WriteString(g.subtitle)
+		b.WriteByte(0)
+		b.WriteString(g.icon)
+		b.WriteByte(0)
+		for _, addr := range g.addresses {
+			b.WriteString(addr.display)
+			b.WriteByte(0)
+			b.WriteString(addr.ip)
+			b.WriteByte(0)
+			b.WriteString(addr.family)
+			b.WriteByte(0)
+		}
+		b.WriteByte(1)
+	}
+	return b.String()
+}
+
+// newIPGroupCard builds the card of one IP group with one copy chip per address.
+func (a *app) newIPGroupCard(g ipGroup) *gtkui.Box {
+	box := card()
+	box.AddCSSClass("ip-card")
+	box.SetSizeRequest(240, -1)
+
+	head := gtkui.NewBox(false, 8)
+	icon := gtkui.NewImageFromIconName(g.icon)
+	icon.AddCSSClass("stat-icon")
+	head.Append(icon)
+	title := newLabel(g.title, "row-title")
+	title.SetHExpand(true)
+	head.Append(title)
+	box.Append(head)
+	if g.subtitle != "" {
+		box.Append(newWrapLabel(g.subtitle, "dim"))
+	}
+	for _, addr := range g.addresses {
+		btn := gtkui.NewButton()
+		btn.AddCSSClass("ip-chip")
+		btn.SetHExpand(true)
+		content := gtkui.NewBox(false, 8)
+		value := newLabel(addr.display, "row-title")
+		value.SetHExpand(true)
+		content.Append(value)
+		content.Append(gtkui.NewImageFromIconName("edit-copy-symbolic"))
+		btn.SetChild(content)
+		btn.SetTooltipText(a.tr("overview.copyTooltip", addr.display))
+		ip := addr.ip
+		btn.ConnectClicked(func() { a.copyIP(ip) })
+		box.Append(btn)
+	}
+	return box
+}
+
+// copyIP copies one address to the clipboard and confirms it in the card.
+func (a *app) copyIP(ip string) {
+	a.win.CopyText(ip)
+	if a.copyNote != nil {
+		a.copyNote.SetText(a.tr("overview.copied", ip))
+	}
+}
+
+// updateIPs refreshes the grouped public and local address cards.
+func (a *app) updateIPs(snap dashboard.Snapshot) {
+	groups := a.ipGroups(snap)
+	sig := ipGroupsSignature(groups)
+	if a.ipFlow != nil && sig != a.ipSig {
+		a.ipSig = sig
+		a.ipFlow.Clear()
+		for _, g := range groups {
+			a.ipFlow.Append(a.newIPGroupCard(g))
+		}
+		if a.copyNote != nil {
+			a.copyNote.SetText(a.tr("overview.ipsHint"))
+		}
+	}
+	hasEntries := len(groups) > 0
+	if a.ipFlow != nil {
+		a.ipFlow.SetVisible(hasEntries)
+	}
+	if a.ipEmpty != nil {
+		a.ipEmpty.SetVisible(!hasEntries)
+	}
+	if a.copyNote != nil {
+		a.copyNote.SetVisible(hasEntries)
+	}
+}
 
 func (a *app) buildResumen() *gtkui.Box {
-	box := pageBox()
-	a.resState = newLabel("Cargando…", "title-big")
-	a.resUpdated = newLabel("", "dim")
-	a.resGeo = newLabel("", "")
-	a.resError = newLabel("", "bad")
-	a.resError.SetWrap(true)
-	a.resError.SetVisible(false)
-	box.Append(a.resState)
-	box.Append(a.resUpdated)
-	box.Append(a.resGeo)
-	box.Append(a.resError)
+	box := a.page("overview")
 
-	stats := gtkui.NewBox(false, 32)
-	a.resIfaces = a.addStat(stats, "Interfaces")
-	a.resDevices = a.addStat(stats, "Dispositivos conectados")
-	a.resEvents = a.addStat(stats, "Eventos abiertos")
+	a.resErrorCard = card()
+	a.resErrorCard.AddCSSClass("error-card")
+	a.resError = newWrapLabel("", "bad")
+	a.resErrorCard.Append(a.resError)
+	a.resErrorCard.SetVisible(false)
+	box.Append(a.resErrorCard)
+
+	ips := titledCard(a.tr("overview.ips"))
+	a.ipFlow = gtkui.NewFlowBox()
+	ips.Append(a.ipFlow)
+	a.ipEmpty = newWrapLabel(a.tr("overview.ipsEmpty"), "dim")
+	ips.Append(a.ipEmpty)
+	a.copyNote = newWrapLabel(a.tr("overview.ipsHint"), "dim")
+	ips.Append(a.copyNote)
+	box.Append(ips)
+
+	a.resChart = a.addTrafficChart(box, "chart.trafficTitle", "chart.trafficSub")
+
+	stats := cardRow()
+	a.resIfaces = a.addStat(stats, a.tr("overview.interfaces"), "network-wired-symbolic")
+	a.resDevices = a.addStat(stats, a.tr("overview.devices"), "computer-symbolic")
+	a.resEvents = a.addStat(stats, a.tr("overview.events"), "dialog-warning-symbolic")
 	box.Append(stats)
 
-	today := gtkui.NewBox(false, 32)
-	a.resDayRx = a.addStat(today, "Descargado hoy")
-	a.resDayTx = a.addStat(today, "Subido hoy")
+	today := cardRow()
+	a.resDayRx = a.addStat(today, "↓ "+a.tr("overview.dayRx"), "go-down-symbolic")
+	a.resDayTx = a.addStat(today, "↑ "+a.tr("overview.dayTx"), "go-up-symbolic")
 	box.Append(today)
 	return box
 }
 
-func (a *app) addStat(parent *gtkui.Box, title string) *gtkui.Label {
-	col := gtkui.NewBox(true, 2)
-	col.Append(newLabel(title, "dim"))
+// cardRow lays out cards side by side with equal widths.
+func cardRow() *gtkui.Box {
+	row := gtkui.NewBox(false, 14)
+	row.SetHomogeneous(true)
+	return row
+}
+
+func (a *app) addStat(parent *gtkui.Box, title, icon string) *gtkui.Label {
+	col := card()
+	col.AddCSSClass("stat-card")
+	head := gtkui.NewBox(false, 8)
+	if icon != "" {
+		img := gtkui.NewImageFromIconName(icon)
+		img.AddCSSClass("stat-icon")
+		head.Append(img)
+	}
+	head.Append(newWrapLabel(title, "dim"))
+	col.Append(head)
 	value := newLabel("—", "stat-value")
 	col.Append(value)
 	parent.Append(col)
 	return value
 }
 
-func (a *app) updateResumen(snap dashboard.Snapshot, now time.Time) {
-	if snap.Stale {
-		a.resState.SetText("Sin datos recientes")
-		setStateClass(a.resState, false)
-	} else {
-		a.resState.SetText("En vivo")
-		setStateClass(a.resState, true)
-	}
-	if snap.LastMetricAt != nil {
-		t := *snap.LastMetricAt
-		a.resUpdated.SetText(fmt.Sprintf("Última medición: %s (%s)", relativeES(now, t), dateTimeES(t)))
-	} else {
-		a.resUpdated.SetText("Todavía no hay mediciones.")
-	}
-	if snap.Geo != "" {
-		a.resGeo.SetText("Ubicación: " + snap.Geo)
-		a.resGeo.SetVisible(true)
-	} else {
-		a.resGeo.SetVisible(false)
-	}
+func (a *app) updateResumen(snap dashboard.Snapshot) {
+	a.updateIPs(snap)
+	a.updateTrafficChart(a.resChart, snap.Traffic)
 	a.resIfaces.SetText(fmt.Sprint(len(snap.Interfaces)))
 	a.resDevices.SetText(fmt.Sprint(len(snap.Devices)))
 	a.resEvents.SetText(fmt.Sprint(snap.EventsOpen))
@@ -161,29 +584,30 @@ type pingRowW struct {
 	root           *gtkui.Box
 	target, detail *gtkui.Label
 	state          *gtkui.Label
+	bar            *gtkui.ProgressBar
 }
 
-// buildRedInto appends the interfaces and ping blocks to box (the Network
-// tab page, shared with the devices block).
-func (a *app) buildRedInto(box *gtkui.Box) {
-	box.Append(newLabel("Interfaces de red", "section-title"))
-	a.ifaceBox = gtkui.NewBox(true, 14)
+func (a *app) buildRed() *gtkui.Box {
+	box := a.page("network")
+	box.Append(newLabel(a.tr("network.interfaces"), "section-title"))
+	a.ifaceBox = gtkui.NewBox(true, 10)
 	box.Append(a.ifaceBox)
-	a.ifaceEmpty = newLabel("Todavía no hay datos de red. Las interfaces aparecerán aquí cuando sentineld las mida.", "dim")
-	a.ifaceEmpty.SetWrap(true)
+	a.ifaceEmpty = newWrapLabel(a.tr("network.ifaceEmpty"), "dim")
 	box.Append(a.ifaceEmpty)
 
-	box.Append(newLabel("Conexión a internet (ping)", "section-title"))
-	a.pingBox = gtkui.NewBox(true, 14)
+	box.Append(newLabel(a.tr("network.ping"), "section-title"))
+	a.pingBox = gtkui.NewBox(true, 10)
 	box.Append(a.pingBox)
-	a.pingEmpty = newLabel("Todavía no hay comprobaciones de conexión.", "dim")
-	a.pingEmpty.SetWrap(true)
+	a.pingEmpty = newWrapLabel(a.tr("network.pingEmpty"), "dim")
 	box.Append(a.pingEmpty)
+
+	a.pingChart = a.addLatencyChart(box)
+	return box
 }
 
 func newIfaceRow() ifaceRowW {
-	root := gtkui.NewBox(true, 4)
-	rx, tx := newRateRow(), newRateRow()
+	root := card()
+	rx, tx := newRateRow("rx"), newRateRow("tx")
 	row := ifaceRowW{root: root, name: newLabel("", "row-title"), rx: rx, tx: tx}
 	row.detail = newLabel("", "dim")
 	row.detail.SetWrap(true)
@@ -195,7 +619,7 @@ func newIfaceRow() ifaceRowW {
 }
 
 func newPingRow() pingRowW {
-	root := gtkui.NewBox(true, 4)
+	root := card()
 	head := gtkui.NewBox(false, 12)
 	row := pingRowW{root: root, target: newLabel("", "row-title"), state: newLabel("", "")}
 	row.state.SetHExpand(true)
@@ -205,6 +629,11 @@ func newPingRow() pingRowW {
 	root.Append(head)
 	row.detail = newLabel("", "dim")
 	root.Append(row.detail)
+	row.bar = gtkui.NewProgressBar()
+	row.bar.SetShowText(false)
+	row.bar.AddCSSClass("accent")
+	row.bar.SetHExpand(true)
+	root.Append(row.bar)
 	return row
 }
 
@@ -227,7 +656,7 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 		row := a.ifaceRows[i]
 		row.root.SetVisible(true)
 		row.name.SetText(f.Iface)
-		row.detail.SetText(ifaceDetailES(f.Info))
+		row.detail.SetText(a.prefs.Language.ifaceDetail(f.Info))
 		row.detail.SetVisible(f.Info != nil)
 		row.rx.label.SetText("↓ " + dashboard.FormatRate(f.RxRate))
 		row.tx.label.SetText("↑ " + dashboard.FormatRate(f.TxRate))
@@ -239,6 +668,12 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 	}
 	a.ifaceEmpty.SetVisible(len(snap.Interfaces) == 0)
 
+	maxRTT := 0.0
+	for _, p := range snap.Ping {
+		if p.OK && p.RTTMS > maxRTT {
+			maxRTT = p.RTTMS
+		}
+	}
 	for i, p := range snap.Ping {
 		for i >= len(a.pingRows) {
 			row := newPingRow()
@@ -249,41 +684,378 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 		row.root.SetVisible(true)
 		row.target.SetText(p.Target)
 		if p.OK {
-			row.state.SetText("Funciona · " + decimalES(p.RTTMS) + " ms")
+			row.state.SetText(a.tr("network.pingOK", a.prefs.Language.decimal(p.RTTMS)))
 			setStateClass(row.state, true)
+			row.bar.SetFraction(barFraction(p.RTTMS, maxRTT))
+			row.bar.SetVisible(true)
 		} else {
-			row.state.SetText("Sin respuesta")
+			row.state.SetText(a.tr("network.pingFail"))
 			setStateClass(row.state, false)
+			row.bar.SetVisible(false)
 		}
-		row.detail.SetText(fmt.Sprintf("Pérdida %s%% · comprobado %s", decimalES(p.LossPercent), relativeES(now, p.At)))
+		row.detail.SetText(a.tr("network.pingInfo", a.prefs.Language.decimal(p.LossPercent), a.prefs.Language.relative(now, p.At)))
 	}
 	for _, row := range a.pingRows[len(snap.Ping):] {
 		row.root.SetVisible(false)
 	}
 	a.pingEmpty.SetVisible(len(snap.Ping) == 0)
+	a.updateLatencyChart(a.pingChart, snap.Latency)
+}
+
+// --- Conexiones -------------------------------------------------------------
+
+type connRowW struct {
+	root          *gtkui.Box
+	title, detail *gtkui.Label
+}
+
+func (a *app) buildConnections() *gtkui.Box {
+	box := a.page("connections")
+	a.connSummary = newLabel("", "card-title")
+	box.Append(a.connSummary)
+	a.connBox = gtkui.NewBox(true, 10)
+	box.Append(a.connBox)
+	a.connEmpty = newWrapLabel(a.tr("connections.empty"), "dim")
+	box.Append(a.connEmpty)
+	return box
+}
+
+func newConnRow() connRowW {
+	root := card()
+	row := connRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
+	root.Append(row.title)
+	root.Append(row.detail)
+	return row
+}
+
+// updateConnections reads the live sockets of the host. A read failure is
+// explained in the empty state instead of failing the rest of the refresh.
+func (a *app) updateConnections() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	conns, err := platform.ListConnections(ctx)
+	if err != nil {
+		a.conns = nil
+		a.connErr = err
+		a.connSummary.SetText("")
+		for _, row := range a.connRows {
+			row.root.SetVisible(false)
+		}
+		a.connEmpty.SetText(a.tr("connections.error", err.Error()))
+		a.connEmpty.SetVisible(true)
+		return
+	}
+	a.conns = conns
+	a.connErr = nil
+	l := a.prefs.Language
+	shown := len(conns)
+	if shown > maxConnectionRows {
+		shown = maxConnectionRows
+	}
+	summary := a.tr("connections.summary", len(conns))
+	if shown < len(conns) {
+		summary = joinNonEmpty(" · ", summary, a.tr("connections.truncated", maxConnectionRows))
+	}
+	a.connSummary.SetText(summary)
+	for i := 0; i < shown; i++ {
+		for i >= len(a.connRows) {
+			row := newConnRow()
+			a.connRows = append(a.connRows, row)
+			a.connBox.Append(row.root)
+		}
+		row := a.connRows[i]
+		row.root.SetVisible(true)
+		row.title.SetText(l.connectionTitle(conns[i]))
+		row.detail.SetText(l.connectionDetail(conns[i]))
+	}
+	for _, row := range a.connRows[shown:] {
+		row.root.SetVisible(false)
+	}
+	a.connEmpty.SetText(a.tr("connections.empty"))
+	a.connEmpty.SetVisible(len(conns) == 0)
+}
+
+// --- Procesos ---------------------------------------------------------------
+
+type processRowW struct {
+	root          *gtkui.Box
+	title, detail *gtkui.Label
+	bar           *gtkui.ProgressBar
+}
+
+func (a *app) buildProcesses() *gtkui.Box {
+	box := a.page("processes")
+	a.procSummary = newLabel("", "card-title")
+	box.Append(a.procSummary)
+	a.procBox = gtkui.NewBox(true, 10)
+	box.Append(a.procBox)
+	a.procEmpty = newWrapLabel(a.tr("processes.empty"), "dim")
+	box.Append(a.procEmpty)
+	return box
+}
+
+func newProcessRow() processRowW {
+	root := card()
+	row := processRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
+	row.bar = gtkui.NewProgressBar()
+	row.bar.SetShowText(false)
+	row.bar.AddCSSClass("rx")
+	row.bar.SetHExpand(true)
+	root.Append(row.title)
+	root.Append(row.detail)
+	root.Append(row.bar)
+	return row
+}
+
+// updateProcesses reads the live processes of the host. A read failure is
+// explained in the empty state instead of failing the rest of the refresh.
+func (a *app) updateProcesses() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	procs, err := platform.ListProcesses(ctx)
+	if err != nil {
+		a.procSummary.SetText("")
+		for _, row := range a.procRows {
+			row.root.SetVisible(false)
+		}
+		a.procEmpty.SetText(a.tr("processes.error", err.Error()))
+		a.procEmpty.SetVisible(true)
+		return
+	}
+	l := a.prefs.Language
+	shown := len(procs)
+	if shown > maxProcessRows {
+		shown = maxProcessRows
+	}
+	summary := a.tr("processes.summary", len(procs))
+	if shown < len(procs) {
+		summary = joinNonEmpty(" · ", summary, a.tr("processes.truncated", maxProcessRows))
+	}
+	a.procSummary.SetText(summary)
+	maxRSS := uint64(0)
+	for i := 0; i < shown; i++ {
+		if procs[i].RSSBytes > maxRSS {
+			maxRSS = procs[i].RSSBytes
+		}
+	}
+	for i := 0; i < shown; i++ {
+		for i >= len(a.procRows) {
+			row := newProcessRow()
+			a.procRows = append(a.procRows, row)
+			a.procBox.Append(row.root)
+		}
+		row := a.procRows[i]
+		row.root.SetVisible(true)
+		row.title.SetText(l.processTitle(procs[i]))
+		row.detail.SetText(l.processDetail(procs[i]))
+		row.bar.SetFraction(barFraction(float64(procs[i].RSSBytes), float64(maxRSS)))
+		row.bar.SetVisible(maxRSS > 0)
+	}
+	for _, row := range a.procRows[shown:] {
+		row.root.SetVisible(false)
+	}
+	a.procEmpty.SetText(a.tr("processes.empty"))
+	a.procEmpty.SetVisible(len(procs) == 0)
+}
+
+// --- Rutas ------------------------------------------------------------------
+
+type routeRowW struct {
+	root          *gtkui.Box
+	title, detail *gtkui.Label
+}
+
+func (a *app) buildRoutes() *gtkui.Box {
+	box := a.page("routes")
+	a.routeSummary = newLabel("", "card-title")
+	box.Append(a.routeSummary)
+	a.routeBox = gtkui.NewBox(true, 10)
+	box.Append(a.routeBox)
+	a.routeEmpty = newWrapLabel(a.tr("routes.empty"), "dim")
+	box.Append(a.routeEmpty)
+	return box
+}
+
+func newRouteRow() routeRowW {
+	root := card()
+	row := routeRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
+	root.Append(row.title)
+	root.Append(row.detail)
+	return row
+}
+
+// updateRoutes reads the live IPv4/IPv6 routing tables. A read failure is
+// explained in the empty state instead of failing the rest of the refresh.
+func (a *app) updateRoutes() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	routes, err := platform.ListRoutes(ctx)
+	if err != nil {
+		a.routeSummary.SetText("")
+		for _, row := range a.routeRows {
+			row.root.SetVisible(false)
+		}
+		a.routeEmpty.SetText(a.tr("routes.error", err.Error()))
+		a.routeEmpty.SetVisible(true)
+		return
+	}
+	l := a.prefs.Language
+	shown := len(routes)
+	if shown > maxRouteRows {
+		shown = maxRouteRows
+	}
+	v4, v6 := 0, 0
+	for _, r := range routes {
+		if r.Family == "IPv4" {
+			v4++
+		} else {
+			v6++
+		}
+	}
+	summary := a.tr("routes.summary", len(routes), v4, v6)
+	if shown < len(routes) {
+		summary = joinNonEmpty(" · ", summary, a.tr("routes.truncated", maxRouteRows))
+	}
+	a.routeSummary.SetText(summary)
+	for i := 0; i < shown; i++ {
+		for i >= len(a.routeRows) {
+			row := newRouteRow()
+			a.routeRows = append(a.routeRows, row)
+			a.routeBox.Append(row.root)
+		}
+		row := a.routeRows[i]
+		row.root.SetVisible(true)
+		row.title.SetText(l.routeTitle(routes[i]))
+		row.detail.SetText(l.routeDetail(routes[i]))
+	}
+	for _, row := range a.routeRows[shown:] {
+		row.root.SetVisible(false)
+	}
+	a.routeEmpty.SetText(a.tr("routes.empty"))
+	a.routeEmpty.SetVisible(len(routes) == 0)
+}
+
+// --- Vecinos ----------------------------------------------------------------
+
+type neighborRowW struct {
+	root          *gtkui.Box
+	title, detail *gtkui.Label
+}
+
+func (a *app) buildNeighbors() *gtkui.Box {
+	box := a.page("neighbors")
+	a.neighborSummary = newLabel("", "card-title")
+	box.Append(a.neighborSummary)
+	a.neighborBox = gtkui.NewBox(true, 10)
+	box.Append(a.neighborBox)
+	a.neighborEmpty = newWrapLabel(a.tr("neighbors.empty"), "dim")
+	box.Append(a.neighborEmpty)
+	return box
+}
+
+func newNeighborRow() neighborRowW {
+	root := card()
+	row := neighborRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
+	root.Append(row.title)
+	root.Append(row.detail)
+	return row
+}
+
+// updateNeighbors reads the live ARP and IPv6 neighbour cache. A read failure
+// is explained in the empty state instead of failing the rest of the refresh.
+func (a *app) updateNeighbors() {
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	neighbors, err := platform.ListNeighbors(ctx)
+	if err != nil {
+		a.neighborSummary.SetText("")
+		for _, row := range a.neighborRows {
+			row.root.SetVisible(false)
+		}
+		a.neighborEmpty.SetText(a.tr("neighbors.error", err.Error()))
+		a.neighborEmpty.SetVisible(true)
+		return
+	}
+	l := a.prefs.Language
+	shown := len(neighbors)
+	if shown > maxNeighborRows {
+		shown = maxNeighborRows
+	}
+	v4, v6 := 0, 0
+	for _, n := range neighbors {
+		if n.Family == "IPv4" {
+			v4++
+		} else {
+			v6++
+		}
+	}
+	summary := a.tr("neighbors.summary", len(neighbors), v4, v6)
+	if shown < len(neighbors) {
+		summary = joinNonEmpty(" · ", summary, a.tr("neighbors.truncated", maxNeighborRows))
+	}
+	a.neighborSummary.SetText(summary)
+	for i := 0; i < shown; i++ {
+		for i >= len(a.neighborRows) {
+			row := newNeighborRow()
+			a.neighborRows = append(a.neighborRows, row)
+			a.neighborBox.Append(row.root)
+		}
+		row := a.neighborRows[i]
+		row.root.SetVisible(true)
+		row.title.SetText(l.neighborTitle(neighbors[i]))
+		row.detail.SetText(l.neighborDetail(neighbors[i]))
+	}
+	for _, row := range a.neighborRows[shown:] {
+		row.root.SetVisible(false)
+	}
+	a.neighborEmpty.SetText(a.tr("neighbors.empty"))
+	a.neighborEmpty.SetVisible(len(neighbors) == 0)
 }
 
 // --- Dispositivos -----------------------------------------------------------
 
 type deviceRowW struct {
-	root          *gtkui.Box
-	title, detail *gtkui.Label
+	root                *gtkui.Box
+	title, meta, detail *gtkui.Label
+	copyBtn             *gtkui.Button
+	data                dashboard.DeviceRow
+	iface               string
+	now                 time.Time
 }
 
-// buildDevicesInto appends the LAN devices block to box (the Network tab page).
-func (a *app) buildDevicesInto(box *gtkui.Box) {
-	box.Append(newLabel("Dispositivos en la red local", "section-title"))
-	a.devBox = gtkui.NewBox(true, 14)
+func (a *app) buildDevices() *gtkui.Box {
+	box := a.page("devices")
+	a.devNote = newWrapLabel(a.tr("devices.hint"), "dim")
+	box.Append(a.devNote)
+	a.devBox = gtkui.NewBox(true, 10)
 	box.Append(a.devBox)
-	a.devEmpty = newLabel("No se han detectado dispositivos. Aparecerán aquí cuando sentineld escanee la red local.", "dim")
-	a.devEmpty.SetWrap(true)
+	a.devEmpty = newWrapLabel(a.tr("devices.empty"), "dim")
 	box.Append(a.devEmpty)
+	return box
 }
 
-func newDeviceRow() deviceRowW {
-	root := gtkui.NewBox(true, 3)
-	row := deviceRowW{root: root, title: newLabel("", "row-title"), detail: newLabel("", "dim")}
-	root.Append(row.title)
+func (a *app) newDeviceRow() *deviceRowW {
+	root := card()
+	row := &deviceRowW{
+		root:   root,
+		title:  newLabel("", "row-title"),
+		meta:   newWrapLabel("", "dim"),
+		detail: newWrapLabel("", "dim"),
+	}
+	row.title.SetWrap(true)
+	row.title.SetHExpand(true)
+	head := gtkui.NewBox(false, 8)
+	head.Append(row.title)
+	row.copyBtn = gtkui.NewButton()
+	row.copyBtn.AddCSSClass("copy-chip")
+	content := gtkui.NewBox(false, 6)
+	content.Append(gtkui.NewImageFromIconName("edit-copy-symbolic"))
+	content.Append(newLabel(a.tr("devices.copy"), ""))
+	row.copyBtn.SetChild(content)
+	row.copyBtn.ConnectClicked(func() { a.copyDevice(row) })
+	head.Append(row.copyBtn)
+	root.Append(head)
+	root.Append(row.meta)
 	root.Append(row.detail)
 	return row
 }
@@ -291,25 +1063,24 @@ func newDeviceRow() deviceRowW {
 func (a *app) updateDevices(snap dashboard.Snapshot, now time.Time) {
 	for i, d := range snap.Devices {
 		for i >= len(a.devRows) {
-			row := newDeviceRow()
+			row := a.newDeviceRow()
 			a.devRows = append(a.devRows, row)
 			a.devBox.Append(row.root)
 		}
 		row := a.devRows[i]
+		iface := d.Iface
+		if iface == "" {
+			iface = ifaceForIP(d.IP, snap.Interfaces)
+		}
+		title := a.prefs.Language.deviceTitle(d)
+		row.data, row.iface, row.now = d, iface, now
 		row.root.SetVisible(true)
-		title := d.Hostname
-		if title == "" {
-			title = d.IP
-		}
-		if title == "" {
-			title = d.MAC
-		}
 		row.title.SetText(title)
-		parts := []string{d.IP, d.MAC, d.Iface, d.Vendor}
-		if !d.LastSeen.IsZero() {
-			parts = append(parts, "visto "+relativeES(now, d.LastSeen))
-		}
-		row.detail.SetText(joinNonEmpty(" · ", parts...))
+		meta := a.prefs.Language.deviceMeta(d)
+		row.meta.SetText(meta)
+		row.meta.SetVisible(meta != "")
+		row.detail.SetText(a.prefs.Language.deviceDetail(d, iface, now))
+		row.copyBtn.SetTooltipText(a.tr("devices.copyTooltip", title))
 	}
 	for _, row := range a.devRows[len(snap.Devices):] {
 		row.root.SetVisible(false)
@@ -317,28 +1088,39 @@ func (a *app) updateDevices(snap dashboard.Snapshot, now time.Time) {
 	a.devEmpty.SetVisible(len(snap.Devices) == 0)
 }
 
-// --- Uso --------------------------------------------------------------------
+// copyDevice copies the full data of one device card to the clipboard.
+func (a *app) copyDevice(row *deviceRowW) {
+	title := a.prefs.Language.deviceTitle(row.data)
+	a.win.CopyText(a.prefs.Language.deviceSummary(row.data, row.iface, row.now))
+	if a.devNote != nil {
+		a.devNote.SetText(a.tr("devices.copied", title))
+	}
+}
+
+// --- Traffic -----------------------------------------------------------------
 
 func (a *app) buildUso() *gtkui.Box {
-	box := pageBox()
-	box.Append(newLabel("Monitor de tráfico", "section-title"))
-	a.usoDayRx, a.usoDayTx = a.addUsagePair(box, "Hoy")
-	a.usoMonthRx, a.usoMonthTx = a.addUsagePair(box, "Este mes")
-	a.usoProjRx, a.usoProjTx = a.addUsagePair(box, "Proyección a fin de mes")
-	box.Append(newLabel("La proyección estima el total del mes al ritmo de consumo actual.", "dim"))
+	box := a.page("traffic")
+	a.usoChart = a.addTrafficChart(box, "chart.trafficTitle", "chart.trafficSub")
+	a.usoDayRx, a.usoDayTx = addUsagePair(box, a.tr("usage.today"))
+	a.usoMonthRx, a.usoMonthTx = addUsagePair(box, a.tr("usage.month"))
+	a.usoProjRx, a.usoProjTx = addUsagePair(box, a.tr("usage.projection"))
+	box.Append(newWrapLabel(a.tr("usage.note"), "dim"))
 	return box
 }
 
-func (a *app) addUsagePair(box *gtkui.Box, title string) (rateRow, rateRow) {
-	box.Append(newLabel(title, "row-title"))
-	rx := newRateRow()
-	box.Append(rx.box())
-	tx := newRateRow()
-	box.Append(tx.box())
+func addUsagePair(box *gtkui.Box, title string) (rateRow, rateRow) {
+	block := titledCard(title)
+	rx := newRateRow("rx")
+	block.Append(rx.box())
+	tx := newRateRow("tx")
+	block.Append(tx.box())
+	box.Append(block)
 	return rx, tx
 }
 
 func (a *app) updateUso(snap dashboard.Snapshot) {
+	a.updateTrafficChart(a.usoChart, snap.Traffic)
 	u := snap.Usage
 	set := func(prefix string, r rateRow, bytes, scale uint64) {
 		r.label.SetText(prefix + dashboard.FormatBytes(bytes))
@@ -372,29 +1154,38 @@ type eventRowW struct {
 }
 
 func (a *app) buildEventos() *gtkui.Box {
-	box := pageBox()
-	box.Append(newLabel("Eventos y alertas", "section-title"))
-	a.evSummary = newLabel("", "")
+	box := a.page("events")
+	a.evSummary = newLabel("", "card-title")
 	box.Append(a.evSummary)
-	a.evBox = gtkui.NewBox(true, 14)
+	a.evBox = gtkui.NewBox(true, 10)
 	box.Append(a.evBox)
-	a.evEmpty = newLabel("Sin eventos en las últimas 24 horas. Todo tranquilo.", "dim")
-	a.evEmpty.SetWrap(true)
+	a.evEmpty = newWrapLabel(a.tr("events.empty"), "dim")
 	box.Append(a.evEmpty)
 	return box
 }
 
 func newEventRow() eventRowW {
-	root := gtkui.NewBox(true, 3)
-	row := eventRowW{root: root, title: newLabel("", "row-title"), detail: newLabel("", ""), labels: newLabel("", "dim")}
+	root := card()
+	row := eventRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", ""), labels: newWrapLabel("", "dim")}
 	root.Append(row.title)
 	root.Append(row.detail)
 	root.Append(row.labels)
 	return row
 }
 
+// setSeverityClass marks an event card so its edge shows the severity.
+func setSeverityClass(w *gtkui.Box, severity string) {
+	for sev := range severityTitles {
+		w.RemoveCSSClass("sev-" + sev)
+	}
+	if _, ok := severityTitles[severity]; ok {
+		w.AddCSSClass("sev-" + severity)
+	}
+}
+
 func (a *app) updateEventos(snap dashboard.Snapshot) {
-	a.evSummary.SetText(fmt.Sprintf("%d abiertos · %d en las últimas 24 horas", snap.EventsOpen, snap.Events24h))
+	l := a.prefs.Language
+	a.evSummary.SetText(a.tr("events.summary", snap.EventsOpen, snap.Events24h))
 	for i, ev := range snap.Events {
 		for i >= len(a.evRows) {
 			row := newEventRow()
@@ -403,13 +1194,14 @@ func (a *app) updateEventos(snap dashboard.Snapshot) {
 		}
 		row := a.evRows[i]
 		row.root.SetVisible(true)
-		row.title.SetText(eventTitleES(ev.Type))
-		state := "Cerrado"
+		setSeverityClass(row.root, ev.Severity)
+		row.title.SetText(l.eventTitle(ev.Type))
+		state := a.tr("events.closed")
 		if ev.Open {
-			state = "Abierto"
+			state = a.tr("events.open")
 		}
-		row.detail.SetText(joinNonEmpty(" · ", severityTitleES(ev.Severity), state,
-			"desde "+dateTimeES(ev.StartedAt), "duración "+ev.Duration))
+		row.detail.SetText(joinNonEmpty(" · ", l.severityTitle(ev.Severity), state,
+			a.tr("events.since", l.dateTime(ev.StartedAt)), a.tr("events.duration", ev.Duration)))
 		row.labels.SetText(ev.Labels)
 		row.labels.SetVisible(ev.Labels != "")
 	}

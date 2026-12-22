@@ -39,4 +39,7 @@ func TestDetectWiresRealImplementations(t *testing.T) {
 	if _, ok := p.ServiceMgr.(*LinuxServiceMgr); !ok {
 		t.Errorf("ServiceMgr = %T, want *LinuxServiceMgr", p.ServiceMgr)
 	}
+	if _, ok := p.Wifi.(*linuxWifiInspector); !ok {
+		t.Errorf("Wifi = %T, want *linuxWifiInspector", p.Wifi)
+	}
 }

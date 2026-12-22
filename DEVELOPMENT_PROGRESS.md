@@ -4,11 +4,11 @@
 > funcionalidad se comienza, se modifica, se completa o se bloquea. Ninguna
 > herramienta se marca como completada sin implementación real probada.
 
-- **Última actualización:** 2026-12-21
-- **Fase actual:** Fase 2 — Sistema de monitorización (en curso)
-- **Última tarea completada:** Fase 2, paso 1: estado, MAC, MTU y direcciones IP/máscara en Network Interfaces (tests y compilación; sin verificación en pantalla)
-- **Herramienta en desarrollo:** Network Interfaces
-- **Próxima acción concreta:** gateway por interfaz (lectura de rutas en `modules/platform`)
+- **Última actualización:** 2026-12-22
+- **Fase actual:** Fase 6 — Estadísticas (completada); fases 1–6 completadas
+- **Última tarea completada:** Fase 6 (estadísticas históricas, picos, exportación CSV/JSON y CLI `sentinel stats`), bloqueo de la UI corregido, 40 temas con animaciones, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Herramienta en desarrollo:** Ninguna (Fase 6 completada; pendiente iniciar Fase 7)
+- **Próxima acción concreta:** Fase 7 — Optimización y estabilidad: pruebas completas, memoria, permisos y documentación final
 
 ---
 
@@ -59,19 +59,50 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
 ```
 
 - **modules/daemon**: bucle de muestreo y reglas de eventos/alertas.
-- **modules/store**: único paquete con SQL; lector de solo lectura para la GUI.
+- **modules/store**: único paquete con SQL; lector de solo lectura para la GUI
+  y consultas agregadas (intervalos, grupos por etiqueta, extremos y deltas de
+  contadores) para las estadísticas.
 - **modules/dashboard**: modelo de lectura compartido (`Snapshot`) que alimenta
   a la TUI y a la GUI; formatea bytes/velocidades.
 - **modules/app**: aplicación de escritorio nativa (módulo Go anidado separado).
   - `gtkui/`: binding GTK 4 mínimo escrito a mano (cgo), solo los widgets que
-    se usan. Se descartó gotk4: su primer build tardaba >35 min.
+    se usan (incluye transición `GtkStack`, imágenes desde archivo y
+    `GtkLinkButton` con hijo). Se descartó gotk4: su primer build tardaba
+    >35 min.
   - `main.go`: abre config + store de solo lectura (igual que el CLI).
-  - `window.go`: ventana, sidebar/pestañas, refresco central, CSS.
+  - `window.go`: ventana, sidebar/pestañas, refresco central en segundo plano,
+    avatar de GitHub, transición entre páginas, CSS y aplicación de temas.
   - `sections.go`: builders y actualización de cada sección (widgets reutilizados).
-  - `text_es.go`: textos en español para el usuario (fechas relativas, títulos
+  - `settings.go`: páginas Configuración (actualización, idioma, 40 temas y
+    origen de datos) y Acerca de (foto de perfil y redes con icono).
+  - `avatar.go`: descarga y caché atómica de la foto de perfil de GitHub para
+    Acerca de, con marcador neutro si falla.
+  - `diagnostics.go`: página Diagnóstico interactivo (9 herramientas reales
+    en segundo plano, con copia del resultado).
+  - `wifi.go`: página Wi-Fi (enlace actual y escaneo de redes cercanas en
+    segundo plano con `gtkui.IdleAdd`).
+  - `security.go`: página Seguridad (resumen de sockets, observaciones con
+    motivos explícitos y conexiones clasificadas).
+  - `stats.go`: página Estadísticas (histórico por intervalo, desglose,
+    picos, límites de los datos persistidos y exportación CSV/JSON).
+  - `style.go`: hoja de estilos, 40 temas seleccionables más automático
+    (paletas base clara/oscura para `auto`), punto del color principal de cada
+    tema y animaciones CSS de pulsación.
+  - `prefs.go`: preferencias del usuario (`gui.json` en el directorio de config).
+  - `i18n.go`: catálogo de textos español/inglés.
+  - `text.go`: textos según el idioma (fechas relativas, títulos
     de eventos, decimales con coma).
+- **modules/diagnostics**: herramientas de diagnóstico de red puras en Go
+  (ping, traceroute, DNS, whois, puertos, velocidad, TLS, cabeceras HTTP) con
+  dependencias inyectables para pruebas.
+- **modules/security**: clasificación pura de sockets y observaciones
+  heurísticas con motivos explícitos; nunca afirma que haya una amenaza.
+- **modules/stats**: agregación histórica pura sobre el lector del store
+  (intervalos minuto/hora/día, desglose por interfaz y destino de pruebas,
+  eventos por tipo, picos y exportación CSV/JSON).
 - **modules/cmd/sentinel**: CLI (cobra). `sentinel gui` localiza y lanza la app
-  de escritorio; nunca usa E/S de shell fuera de `modules/platform`.
+  de escritorio; `sentinel stats` exporta estadísticas históricas; nunca usa
+  E/S de shell fuera de `modules/platform`.
 - **modules/platform**: único lugar con acceso al sistema operativo
   (`os/exec`, rutas XDG, `RunForeground`).
 
@@ -107,9 +138,9 @@ No se añaden dependencias sin justificar su utilidad en el commit.
 ├── rules.md                  # reglas del proyecto (local, gitignoreado)
 ├── dist/                     # binarios compilados (sentinel, sentineld, dsrnet-sentinel-app)
 ├── modules/
-│   ├── alerts/  app/ (+gtkui)  cmd/  cmdutil/  config/  daemon/
+│   ├── alerts/  app/ (+gtkui)  cmd/  config/  daemon/  diagnostics/
 │   ├── dashboard/  devices/  domain/  geo/  netdev/  platform/
-│   ├── probe/  report/  store/  tui/  usage/
+│   ├── probe/  report/  security/  stats/  store/  tui/  usage/
 │   └── app/go.mod            # módulo anidado (CGO/GTK4 aislado)
 ├── pkg/
 ├── scripts/                  # check_headers.sh, etc.
@@ -134,80 +165,101 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Herramienta | Estado | Descripción |
 |---|---|---|
 | Estado general de la conexión | [~] | En vivo / sin datos recientes (se amplía en Fase 1) |
-| Gráfica de tráfico en tiempo real | [ ] | Fase 2 (historial incremental + barra histórica) |
-| IP pública / privada, MAC, gateway, DNS | [ ] | Fase 2: provienen de interfaces y rutas del sistema |
+| Gráfica de tráfico en tiempo real | [x] | Fase 2: historial de hasta 120 muestras agregadas de todas las interfaces, gráfica Cairo en «Resumen» y «Tráfico»; también historial de latencia (60 muestras) en «Red» |
+| IP pública / privada, MAC, gateway, DNS | [~] | IPs pública y locales copiables con un clic en «Resumen»; MAC y gateway reales en «Red»; DNS pendiente |
 | Latencia / jitter / pérdida (resumen) | [~] | Ya visibles en la pestaña Network (ping) |
 
 ### TAB 2 — Network
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Network Interfaces | [~] | Velocidades ↓/↑, estado, MAC, MTU e IP/máscara (CIDR) reales; falta gateway |
-| Dispositivos LAN | [x] | Hostname/IP/MAC/interfaz/fabricante (antes: pestaña propia) |
-| Connections Monitor | [ ] | Fase 2: TCP/UDP, puertos, PID/proceso (netlink) |
-| Processes Monitor | [ ] | Fase 2: consumo y conexiones por proceso |
-| Routing Table | [ ] | Fase 2: rutas IPv4/IPv6 vía netlink |
-| ARP / Neighbor Inspector | [ ] | Fase 2 (los dispositivos LAN ya usan ARP/neighbor) |
+| Network Interfaces | [x] | Velocidades ↓/↑, estado, MAC, MTU, IP/máscara (CIDR) y gateway predeterminado (IPv4/IPv6) reales |
+| Dispositivos LAN | [x] | Hostname/IP/MAC/interfaz/fabricante/modelo (UPnP/mDNS) y botón para copiar todos los datos de cada dispositivo (antes: pestaña propia) |
+| Connections Monitor | [x] | Conexiones TCP/UDP con IP/puerto local y remoto, estado, UID, PID y proceso cuando es visible (página «Conexiones»; vivo, sin persistir) |
+| Processes Monitor | [x] | Procesos en ejecución con memoria RSS, tiempo de CPU acumulado, hilos y sockets abiertos (página «Procesos»; vivo, sin persistir) |
+| Routing Table | [x] | Rutas IPv4/IPv6 con destino CIDR, puerta de enlace, interfaz, métrica y rechazo (página «Rutas»; vivo, sin persistir) |
+| ARP / Neighbor Inspector | [x] | Vecinos IPv4/IPv6 con IP, MAC, interfaz y estado (REACHABLE, STALE, INCOMPLETE…), vía netlink y respaldo `/proc/net/arp` (página «Caché ARP / NDP»; vivo, sin persistir) |
 
 ### TAB 3 — Traffic
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Traffic Monitor | [~] | Acumulado hoy/mes/proyección real; faltan serie temporal |
-| Packet Analyzer | [ ] | Fase 3 (requiere captura; permisos a evaluar) |
-| Protocol Statistics | [ ] | Fase 3 |
-| PCAP Manager | [ ] | Fase 3 |
+| Traffic Monitor | [x] | Gráfica de descarga/subida en tiempo real (hasta 120 muestras) y acumulado hoy/mes/proyección real |
+| Packet Analyzer | [x] | Captura en vivo por interfaz con socket `AF_PACKET` (root o `CAP_NET_RAW`), búfer de 500 paquetes, lista de los 200 más recientes con resumen decodificado |
+| Protocol Statistics | [x] | Reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con barras comparativas |
+| PCAP Manager | [x] | Guardado atómico y carga de archivos PCAP clásicos (Ethernet, µs) limitado a 500 paquetes en memoria |
 
 ### TAB 4 — Diagnostics
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Ping (existente como dato) | [~] | Latencia/pérdida por objetivo desde el daemon |
-| Traceroute / Tracepath | [ ] | Fase 4 |
-| DNS Lookup | [ ] | Fase 4 |
-| Whois | [ ] | Fase 4 |
-| Port Scanner | [ ] | Fase 4 (solo sistemas propios o autorizados) |
-| IP Lookup | [ ] | Fase 4 (geo/ASN ya parcialmente en el motor) |
-| Speed Test | [ ] | Fase 4 |
-| SSL/TLS Checker | [ ] | Fase 4 |
-| HTTP Headers | [ ] | Fase 4 |
+| Ping (interactivo y daemon) | [x] | Ping ICMP/TCP interactivo con estadísticas y resumen de latencia/pérdida del daemon |
+| Traceroute / Tracepath | [x] | Saltos con IP, host, RTT y timeouts; `traceroute` con alternativa `tracepath` en Linux |
+| DNS Lookup | [x] | Registros A/AAAA/CNAME/MX/NS/TXT o PTR con resolver del sistema o servidor opcional |
+| Whois | [x] | Consulta TCP/43 con referencias IANA, timeout y límite de tamaño |
+| Port Scanner | [x] | TCP connect concurrente con rangos, detección de banners y confirmación de autorización |
+| IP Lookup | [x] | Geolocalización/ASN/ISP vía `ipwho.is`; respeta `privacy.geo` |
+| Speed Test | [x] | Latencia, jitter, descarga y subida HTTP (Cloudflare, base configurable) |
+| SSL/TLS Checker | [x] | Versión, cifrado, cadena, validez, nombres y verificación del certificado |
+| HTTP Headers | [x] | Cabeceras, estado, redirecciones, TLS y tiempo de respuesta |
 
 ### TAB 5 — Wi-Fi
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Wi-Fi Analyzer | [ ] | Fase 5; depende del hardware y permisos (iw/netlink) |
+| Wi-Fi Analyzer | [x] | Interfaz actual (SSID, BSSID, canal, frecuencia, señal, seguridad, velocidad) y escaneo de redes cercanas con `iw` y alternativa `nmcli`; estados claros sin hardware, sin permisos o interfaz caída |
 
 ### TAB 6 — Security
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
 | Registro de eventos/alertas | [x] | Eventos del motor con motivo legible (antes: pestaña Eventos) |
-| Monitor de conexiones entrantes/salientes | [ ] | Fase 5 |
-| Detección de anomalías | [ ] | Fase 5; nunca presentar sospechas como amenazas confirmadas |
+| Monitor de conexiones entrantes/salientes | [x] | Clasificación de sockets en escucha, entrantes, salientes y locales con proceso/UID |
+| Detección de anomalías | [x] | Observaciones heurísticas con motivo explícito (escucha en todas las interfaces, entrante pública, puertos sensibles, muchos destinos, proceso no visible); nunca presenta sospechas como amenazas confirmadas |
 
 ### TAB 7 — Statistics
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Resumen histórico (hoy/mes/proyección) | [~] | Datos reales de `modules/usage`; faltan gráficas/exportación |
-| Exportación CSV/JSON | [ ] | Fase 6 |
+| Resumen histórico (hoy/mes/proyección y tarjetas actuales) | [x] | Datos reales de `modules/usage` y del snapshot de la app |
+| Históricos por minuto/hora/día con gráfica de tráfico | [x] | Presets 1 h/minuto, 24 h/hora, 7 d/día y 30 d/día; intervalos en UTC, el actual puede estar incompleto |
+| Desglose por interfaz | [x] | Bytes, media y pico de descarga/subida por interfaz en el rango |
+| Destinos de prueba (IP, host, URL) | [x] | Aciertos, latencia media/máxima y pérdida por objetivo de ping, host DNS y URL HTTP |
+| Resumen por protocolo de prueba y eventos por tipo | [x] | Ping, DNS y HTTP; eventos agrupados por tipo y severidad |
+| Picos | [x] | Velocidad, latencia, pérdida, duración DNS/HTTP e intervalo con más tráfico o eventos |
+| Exportación CSV/JSON | [x] | Desde la app (carpeta de destino y escritura atómica) y con `sentinel stats --format csv\|json`; CSV con una fila por intervalo, JSON con el snapshot completo |
+| Tráfico histórico por aplicación y protocolo de transporte | [~] | No se persiste: solo está disponible en vivo en Conexiones, Seguridad, Paquetes y Protocolos; la página Estadísticas lo explica |
 
 ### TAB 8 — Configuration & About
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| About the Project | [x] | Descripción exacta pedida, versión real de build, repo enlazado (verificado en pantalla) |
-| Developer (Telegram/GitHub) | [x] | Enlaces clicables GtkLinkButton a t.me/dansrubio y github.com/dansrubio |
+| About the Project | [x] | Descripción exacta pedida, versión real de build y enlace al repositorio con icono y nombre visible |
+| Developer (Telegram/GitHub) | [x] | Foto de perfil de GitHub descargada en segundo plano y cacheada (con marcador si falla); enlaces a Telegram y GitHub con icono y nombre de la red |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [~] | Intervalo de refresco (1 s defecto, 2/5 s, pausa) y tema claro/oscuro/automático funcionales; resto declarado pendiente en la propia UI |
+| Configuration | [~] | Página única (antigua Configuración + Opciones): intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma y 40 temas con punto de color principal, todos funcionales; resto declarado pendiente en la propia UI |
 
 ### Sistema de actualización en tiempo real
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Refresco central único (sin temporizadores por módulo) | [~] | Tick fijo de 1 s con múltiplos 1/2/5 s configurables y pausa implementados; pendiente reducir la actividad con la ventana minimizada |
-| Historial limitado para gráficas | [ ] | Fase 2 |
+| Refresco central único (sin temporizadores por módulo) | [x] | Tick fijo de 1 s con múltiplos 1/2/5 s configurables, pausa y refresco ralentizado a 1 de cada 10 ticks con la ventana minimizada; la captura de paquetes sigue drenándose en pausa y la carga del snapshot corre en segundo plano (single-flight con cancelación, sin bloquear GTK) |
+| Historial limitado para gráficas | [x] | Fase 2: `dashboard` lee hasta 120 puntos de tráfico (suma de interfaces por marca de tiempo) y 60 de latencia media desde `metrics` |
+
+### Reorganización de la interfaz (2026-12-21)
+
+Las tablas anteriores conservan la numeración por TAB; en la app los módulos
+se muestran ahora en un menú agrupado:
+
+| Grupo | Páginas |
+|---|---|
+| Monitoreo | Resumen, Red, Conexiones, Dispositivos, Procesos, Rutas, Caché ARP / NDP, Estadísticas |
+| Tráfico | Tráfico, Paquetes, Protocolos, PCAP |
+| Análisis | Eventos, Seguridad, Diagnóstico, Wi-Fi |
+| Aplicación | Configuración (datos), Opciones (idioma y tema), Acerca de |
+
+- Idiomas español e inglés, con cambio en caliente; preferencias persistentes.
+- Todo texto nuevo de la GUI va en `i18n.go` (un test exige ambos idiomas).
 
 ## 8. Fases de desarrollo
 
@@ -276,23 +328,478 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
   Routing Table, ARP/Neighbor Inspector.
 - Historial limitado de puntos para la gráfica de tráfico.
 
+Pasos completados:
+
+1. Estado, MAC, MTU y direcciones IP/máscara en Network Interfaces.
+2. Gateway por interfaz: `modules/platform/routes_linux.go` lee las rutas
+   predeterminadas IPv4 e IPv6 (ordenadas por métrica) y `ListInterfaces` las
+   añade a `domain.InterfaceInfo.Gateways`; la GUI muestra «GW …» en el detalle
+   de cada interfaz. Stub sin gateways fuera de Linux.
+   - Archivos: `modules/domain/netinfo.go`, `modules/platform/netinfo.go`,
+     `modules/platform/routes_linux.go`, `modules/platform/routes_other.go`,
+     `modules/platform/routes_linux_test.go`,
+     `modules/platform/testdata/proc_net_route`,
+     `modules/platform/testdata/proc_net_ipv6_route`,
+     `modules/app/text.go`, `modules/app/i18n.go`, `modules/app/text_test.go`.
+   - Pruebas: parsers con fixtures, casos malformados, `go vet`, `go test -race`
+     (18 paquetes), `make headers` (181 archivos), `make build`, build CGO de la
+     app, compilación cruzada Windows y comprobación real en el host
+     (`enp1s0 → 192.168.1.1`).
+   - Se corrigió de paso la compilación cruzada en Windows de
+     `platform.KernelRelease` separando la lectura de `uname` en
+     `sysinfo_linux.go` / `sysinfo_other.go`.
+3. Connections Monitor: `modules/platform/connections_linux.go` lee
+   `/proc/net/{tcp,tcp6,udp,udp6}`, decodifica direcciones (IPv4/IPv6 en orden
+   de host), traduce el estado (LISTEN, ESTABLISHED, UNCONN…) y asocia cada
+   inodo a PID y proceso recorriendo `/proc/<pid>/fd` y `comm`; los procesos de
+   otros usuarios quedan sin PID («proceso no visible»). Nueva página
+   «Conexiones» en la app con resumen, límite de 200 filas visibles y estado
+   vacío/error claros. Stub `ErrNotSupported` fuera de Linux.
+   - Archivos: `modules/domain/connections.go`,
+     `modules/platform/connections_linux.go`,
+     `modules/platform/connections_other.go`,
+     `modules/platform/connections_linux_test.go` y fixtures
+     `testdata/proc_net_{tcp,tcp6,udp,udp6}`, `modules/app/window.go`,
+     `modules/app/sections.go`, `modules/app/text.go`, `modules/app/i18n.go`,
+     `modules/app/text_test.go`.
+   - Pruebas: parsers con fixtures y casos malformados, árbol `/proc` falso con
+     propietario, cancelación y ausencia de tablas; `go test -race` (17
+     paquetes del módulo principal), tests y build CGO de la app, `make headers`
+     (185 archivos), `make build` y compilación cruzada Windows. Comprobación
+     real en el host: 59 conexiones, 12 con proceso visible, ~17 ms por lectura.
+4. Processes Monitor: `modules/platform/processes_linux.go` lee
+   `/proc/<pid>/stat` (nombre entre paréntesis con posibles espacios, estado,
+   hilos, RSS y tiempos de CPU) y cuenta los descriptores `socket:[inodo]` en
+   `/proc/<pid>/fd`; los procesos de otros usuarios quedan con conexiones
+   «no visibles» (-1). Ordena por memoria residente descendente y PID. Nueva
+   página «Procesos» en la app con resumen, límite de 200 filas visibles,
+   memoria, CPU acumulada, hilos y conexiones. Stub `ErrNotSupported` fuera
+   de Linux.
+   - Archivos: `modules/domain/process.go`,
+     `modules/platform/processes_linux.go`,
+     `modules/platform/processes_other.go`,
+     `modules/platform/processes_linux_test.go` y fixture
+     `testdata/proc_pid_stat`, `modules/app/window.go`,
+     `modules/app/sections.go`, `modules/app/text.go`, `modules/app/i18n.go`,
+     `modules/app/text_test.go`.
+   - Pruebas: parser con fixture (comm con espacios y paréntesis) y casos
+     malformados, árbol `/proc` falso con sockets y permisos, cancelación y raíz
+     ausente; `go vet`, `go test -race`, `make headers` (189 archivos), build
+     CGO de la app y compilación cruzada Windows.
+5. Routing Table: `modules/platform/routes_table_linux.go` lee las tablas
+   completas IPv4 (`/proc/net/route`) e IPv6 (`/proc/net/ipv6_route`): destino
+   CIDR, puerta de enlace (vacía si es enlace directo), interfaz, métrica y
+   marca de rechazo; deduplica entradas idénticas (como el `::/0` repetido de
+   `lo`) y ordena IPv4 primero, rutas por defecto primero y luego por métrica.
+   Si una tabla falta se devuelve la otra. Nueva página «Rutas» en la app con
+   resumen por familia, límite de 200 filas visibles y estados vacío/error.
+   Stub `ErrNotSupported` fuera de Linux.
+   - Archivos: `modules/domain/routes.go`,
+     `modules/platform/routes_table_linux.go`,
+     `modules/platform/routes_table_other.go`,
+     `modules/platform/routes_table_linux_test.go`, `modules/app/window.go`,
+     `modules/app/sections.go`, `modules/app/text.go`, `modules/app/i18n.go`,
+     `modules/app/text_test.go`.
+   - Pruebas: parsers con fixtures IPv4/IPv6 (incluye rutas directas,
+     rechazo y malformadas), árbol `/proc` falso, tabla faltante,
+     deduplicación, cancelación y raíz ausente; `go vet`, `go test -race`,
+     `make headers` (193 archivos), build CGO de la app y compilación cruzada
+     Windows.
+6. ARP / Neighbor Inspector: `modules/platform/neighbors_linux.go` consulta
+   `RTM_GETNEIGH` por netlink (`NETLINK_ROUTE`) para obtener vecinos IPv4 e
+   IPv6 con IP, MAC, interfaz y estado NUD (REACHABLE, STALE, DELAY, PROBE,
+   PERMANENT, INCOMPLETE, FAILED); descarta las entradas NOARP de loopback y
+   multicast. Si netlink falla, cae a `/proc/net/arp` (solo IPv4). Ordena IPv4
+   primero y por IP numérica. Nueva página «Caché ARP / NDP» (antes «Vecinos») en la app con resumen por
+   familia, límite de 200 filas visibles y estados vacío/error. Stub
+   `ErrNotSupported` fuera de Linux.
+   - Archivos: `modules/domain/neighbors.go`,
+     `modules/platform/neighbors_linux.go`,
+     `modules/platform/neighbors_other.go`,
+     `modules/platform/neighbors_linux_test.go`, `modules/app/window.go`,
+     `modules/app/sections.go`, `modules/app/text.go`, `modules/app/i18n.go`,
+     `modules/app/text_test.go`.
+   - Pruebas: mensajes netlink sintéticos IPv4/IPv6 (incluidos INCOMPLETE,
+     NOARP filtrado, secuencia ajena y NLMSG_ERROR), estados NUD, fixture
+     `/proc/net/arp`, respaldo y ordenación, cancelación; comprobación real en
+     el host (vecino `192.168.1.1` en `enp1s0`), `go vet`, `go test -race`,
+     `make headers` (197 archivos), build CGO de la app y compilación cruzada
+     Windows.
+7. Mejoras de interfaz y textos: widget de gráfica propio en `gtkui` (Cairo
+   sobre `GtkDrawingArea`, una o dos series con relleno y rejilla) y copia al
+   portapapeles (`gdk_clipboard_set_text`); `dashboard.Snapshot` añade
+   `PublicIP`, `Traffic` (120 muestras) y `Latency` (60 muestras) leídos de
+   `metrics`. En la app: gráfica de tráfico en «Resumen» y «Tráfico», gráfica
+   de latencia en «Red», tarjeta de IPs pública/locales con botones de copia
+   en «Resumen», barras azules/naranjas para descarga/subida, barra de latencia
+   en pings y de memoria en procesos, paleta y CSS renovados, tooltips en el
+   menú lateral, subtítulos explicativos por página y «Vecinos» renombrada a
+   «Caché ARP / NDP» con explicación del estado de cada entrada.
+   - Archivos: `modules/app/gtkui/gtkui.go`, `modules/app/style.go`,
+     `modules/app/sections.go`, `modules/app/window.go`, `modules/app/text.go`,
+     `modules/app/i18n.go`, `modules/app/text_test.go`,
+     `modules/dashboard/dashboard.go`, `modules/dashboard/loaders.go`,
+     `modules/dashboard/dashboard_test.go`, `README.md`, `README.es.md`.
+   - Pruebas: historial agregado y `PublicIP` en `dashboard_test.go`,
+     `hostOnly` y detalles de estados en `text_test.go`, catálogo ES/EN;
+     verificado con `go vet`, `go test -race`, `make headers` (197 archivos),
+     `make build`, build CGO de la app y compilación cruzada Windows; captura
+     real de la app contra la base de datos del equipo.
+8. Refinamiento de interfaz: se elimina la cabecera redundante de «Resumen»
+   («En directo» y «Última medición»); la ubicación y las direcciones IP
+   pública/locales copiables quedan integradas en la tarjeta «Direcciones IP»;
+   las gráficas de tráfico y latencia muestran sus valores actuales en bloques
+   grandes a la izquierda de la gráfica; el menú lateral y las secciones se
+   reordenan por utilidad (Resumen, Red, Tráfico, Conexiones, Dispositivos,
+   Procesos, Rutas, Caché ARP / NDP, Estadísticas; Análisis: Eventos,
+   Diagnóstico, Wi-Fi) y la cabecera solo muestra avisos cuando los datos están
+   obsoletos o hay un error.
+   - Archivos: `modules/app/window.go`, `modules/app/sections.go`,
+     `modules/app/style.go`, `modules/app/i18n.go`, `DEVELOPMENT_PROGRESS.md`,
+     `README.md`, `README.es.md`.
+   - Pruebas: `go vet`, `go test` de la app con CGO, `go test -race` del
+     módulo raíz, `make headers` (197 archivos), `make build`, build CGO de la
+     app, compilación cruzada Windows y captura real de la app.
+9. Refinamiento de interfaz y corrección del bloqueo GTK: las direcciones IP de
+   «Resumen» se agrupan en tarjetas por red (IP pública y una por interfaz
+   local) dentro de un `GtkFlowBox`, de modo que se reordenan y ajustan al
+   ancho de la ventana según el número de direcciones; cada dirección se copia
+   con un clic y se confirma en la tarjeta. Las tarjetas de gráfica de tráfico
+   y latencia se expanden vertical y horizontalmente para aprovechar el tamaño
+   de la ventana, con más separación y ejes. Se actualizan los iconos del menú
+   lateral y de las páginas por iconos simbólicos de Adwaita más descriptivos
+   (red, conexiones, rutas, vecinos, estadísticas, paquetes, protocolos,
+   diagnóstico, ajustes, opciones, tráfico, PCAP, eventos, Wi-Fi, procesos,
+   dispositivos, etc.). Se corrige el cierre de la app (`GLib-GIO-CRITICAL`
+   `g_list_model_get_n_items` y `SIGABRT` en `gtklistitemmanager.c`): el
+   desplegable de interfaces liberaba dos veces el modelo (`gtk_drop_down_new`
+   toma la propiedad completa y se llamaba además a `g_object_unref`); se
+   elimina la liberación extra y el selector se recrea en su contenedor cuando
+   cambia la lista de interfaces.
+   - Archivos: `modules/app/gtkui/gtkui.go`, `modules/app/sections.go`,
+     `modules/app/window.go`, `modules/app/style.go`, `modules/app/text.go`,
+     `modules/app/text_test.go`, `modules/app/i18n.go`, `modules/app/capture.go`,
+     `DEVELOPMENT_PROGRESS.md`, `README.md`, `README.es.md`.
+   - Pruebas: `TestIfaceSummary` y `TestIPHelpers`, `go vet`, `go test` de la
+     app con CGO, `go test -race` del módulo raíz, `make headers` (210
+     archivos), `make build`, build CGO de la app, compilación cruzada Windows
+     y captura real de la app (Resumen y Tráfico) sin errores GLib/GTK.
+10. Dispositivos LAN: botón de copia por dispositivo y modelo anunciado. Cada
+    tarjeta de dispositivo muestra un botón «Copiar» que copia al portapapeles
+    un resumen multilínea (nombre, IP, MAC, modelo, fabricante, interfaz y
+    último avistamiento) y confirma la copia en la página; si el escaneo no
+    trae interfaz, se deduce por la IP contra las interfaces del snapshot. El
+    modelo se obtiene de lo que el dispositivo anuncia en la red local:
+    `platform.DeviceInfoDiscoverer` consulta SSDP/UPnP (M-SEARCH y descripción
+    XML con `modelName`/`modelNumber`) y, en Linux, también mDNS mediante
+    `avahi-browse -a -r -t -p` (claves TXT `model`, `md`, `ty`, `usb_mdl`,
+    `product`…), de forma concurrente, con timeouts y sin errores fatales. El
+    sampler añade la etiqueta `model` (caché por MAC, refresco cada 6
+    escaneos), `dashboard.DeviceRow` la lee y la app la muestra como «Modelo»
+    junto al fabricante; el fabricante sigue dependiendo de la opción de
+    privacidad `resolve_vendors` (por defecto desactivada).
+    - Archivos: `modules/platform/deviceinfo.go`,
+      `modules/platform/deviceinfo_linux.go`,
+      `modules/platform/deviceinfo_other.go`,
+      `modules/platform/deviceinfo_test.go`,
+      `modules/platform/deviceinfo_linux_test.go`,
+      `modules/platform/interfaces.go`, `modules/platform/registry.go`,
+      `modules/platform/registry_linux.go`, `modules/platform/registry_other.go`,
+      `modules/platform/registry_windows.go`, `modules/domain/results.go`,
+      `modules/devices/sampler.go`, `modules/devices/sampler_test.go`,
+      `modules/dashboard/dashboard.go`, `modules/dashboard/loaders.go`,
+      `modules/dashboard/dashboard_test.go`, `modules/daemon/daemon.go`,
+      `modules/cmd/sentineld/main.go`, `modules/app/sections.go`,
+      `modules/app/window.go`, `modules/app/text.go`,
+      `modules/app/text_test.go`, `modules/app/i18n.go`, `README.md`,
+      `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+    - Pruebas: fixtures de parseo SSDP/UPnP y avahi-browse (sin red), modelo
+      en etiquetas del sampler con refresco y tolerancia a errores, modelo en
+      el snapshot del dashboard, `TestDeviceTexts` (títulos, detalle, resumen
+      de copia e interfaz por IP), `go vet`, `go test -race`, `make headers`
+      (215 archivos), `make build`, build CGO de la app, compilación cruzada
+      Windows y captura real de la página Dispositivos.
+
 ### Fase 3 — Análisis de tráfico
 
-Traffic Monitor con serie temporal, Packet Analyzer, Protocol Statistics, PCAP Manager.
+1. **Objetivo:** captura y análisis de tráfico real sin datos simulados, además
+   de completar el refresco eficiente de la interfaz.
+2. **Tareas realizadas:**
+   - Refresco con ventana minimizada: `ApplicationWindow.IsMinimized()` en
+     `gtkui` y `shouldRefresh` en la app (1 de cada 10 ticks minimizada,
+     independiente del intervalo configurado); la captura de paquetes se
+     drena en cada tick aunque la actualización de datos esté en pausa.
+   - Paquete puro `modules/packets`: decodificación Ethernet/VLAN/IPv4/IPv6
+     (extensiones), TCP/UDP/ICMP/ICMPv6/ARP; lectura y escritura PCAP clásico
+     (micro/nanosegundos, little/big endian) y resumen por protocolo.
+   - Captura en `modules/platform`: socket `AF_PACKET` en Linux con timeout de
+     lectura, cancelación por contexto y mapeo de permisos a
+     `ErrCapturePermission`; stub `ErrNotSupported` fuera de Linux.
+   - App: grupo «Tráfico» con Packet Analyzer (selector de interfaz, iniciar y
+     detener captura, estado y permisos explicados, lista de 200 paquetes),
+     Protocol Statistics (barras y porcentaje por protocolo) y PCAP Manager
+     (guardado atómico y carga con recorte a 500 paquetes); binding GTK
+     ampliado con `DropDown` y `Entry`.
+3. **Archivos modificados o creados:** `modules/app/gtkui/gtkui.go`,
+   `modules/app/window.go`, `modules/app/window_test.go`,
+   `modules/app/capture.go`, `modules/app/capture_test.go`,
+   `modules/app/traffic.go`, `modules/app/text.go`, `modules/app/text_test.go`,
+   `modules/app/i18n.go`, `modules/app/main.go`, `modules/packets/packet.go`,
+   `modules/packets/pcap.go`, `modules/packets/stats.go`,
+   `modules/packets/packet_test.go`, `modules/packets/pcap_test.go`,
+   `modules/platform/capture.go`, `modules/platform/capture_linux.go`,
+   `modules/platform/capture_other.go`, `modules/platform/capture_linux_test.go`,
+   `README.md`, `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+4. **Funcionalidades terminadas:** Traffic Monitor (serie temporal), Packet
+   Analyzer, Protocol Statistics, PCAP Manager y refresco reducido minimizado.
+5. **Pruebas realizadas:** tests sintéticos de decodificación y PCAP, roundtrip
+   de guardado/carga, errores y cancelación de captura, `shouldRefresh`,
+   catálogo ES/EN y textos de paquetes; `go vet`, `go test -race`, `make
+   headers`, `make build`, build CGO de la app y compilación cruzada Windows.
+6. **Problemas encontrados:** la captura en vivo requiere root o
+   `CAP_NET_RAW`; sin ese permiso la interfaz muestra una explicación clara y
+   el resto de la aplicación sigue funcionando. El selector de interfaz se
+   recrea en un contenedor cuando cambia la lista de interfaces; la causa real
+   del cierre GTK era una doble liberación del modelo del `GtkDropDown`
+   (corregida en el refinamiento 9 de la Fase 2).
+7. **Estado final:** completada.
+8. **Próxima fase:** Fase 4 — Diagnóstico.
 
 ### Fase 4 — Diagnóstico
 
-Ping interactivo, Traceroute/Tracepath, DNS Lookup, Whois, Port Scanner
-(solo sistemas propios/autorizados), IP Lookup, Speed Test, SSL/TLS Checker, HTTP Headers.
+1. **Objetivo:** herramientas de diagnóstico reales e interactivas sobre datos
+   reales, ejecutadas a petición del usuario sin bloquear la interfaz y sin
+   presentar datos simulados.
+2. **Tareas realizadas:**
+   - Paquete puro `modules/diagnostics` con implementaciones reales y pruebas
+     con fixtures/servidores locales: ping (sobre `platform.ICMPSender`),
+     traceroute, DNS (A/AAAA/CNAME/MX/NS/TXT/PTR con resolver del sistema o
+     servidor opcional), whois TCP/43 con referencias, escáner TCP concurrente
+     con rangos/banners, test de velocidad HTTP, comprobación TLS con cadena y
+     verificación, y cabeceras HTTP con redirecciones.
+   - `platform.Tracer` con `traceroute` y alternativa `tracepath` en Linux
+     (`trace_linux.go`), stub `ErrNotSupported` en el resto (`trace_other.go`);
+     registrado en todos los proveedores.
+   - App: página Diagnóstico con 9 tarjetas interactivas (Ping, Traceroute,
+     DNS Lookup, Whois, Port Scanner, IP Lookup, Speed Test, SSL/TLS Checker y
+     HTTP Headers), ejecución en goroutines con contexto cancelable y
+     actualización segura de GTK mediante `gtkui.IdleAdd`, botón de copia del
+     resultado completo, validación de entradas y confirmación explícita de
+     autorización para el escáner de puertos; IP Lookup respeta `privacy.geo`
+     (oculta ciudad/coordenadas si está desactivado).
+3. **Archivos modificados o creados:** `modules/diagnostics/*.go` (incluye
+   pruebas), `modules/domain/results.go`, `modules/platform/interfaces.go`,
+   `modules/platform/registry.go`, `modules/platform/registry_linux.go`,
+   `modules/platform/registry_other.go`, `modules/platform/registry_windows.go`,
+   `modules/platform/stubs.go`, `modules/platform/trace_linux.go`,
+   `modules/platform/trace_other.go`, `modules/platform/trace_linux_test.go`,
+   `modules/platform/registry_test.go`, `modules/app/gtkui/gtkui.go`,
+   `modules/app/main.go`, `modules/app/window.go`, `modules/app/pages.go`,
+   `modules/app/diagnostics.go`, `modules/app/diagnostics_test.go`,
+   `modules/app/style.go`, `modules/app/text.go`, `modules/app/i18n.go`,
+   `README.md`, `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+4. **Funcionalidades terminadas:** las 9 herramientas de la pestaña Diagnostics
+   con resultados reales, copia y estados de ejecución/error claros.
+5. **Pruebas realizadas:** tests unitarios de todos los motores de diagnóstico
+   con fixtures y `httptest`/`net.Pipe`, parsers de traceroute/tracepath,
+   formateadores de la app, catálogo ES/EN; `gofmt`, `go vet`, `go test -race`,
+   `make headers`, `make build`, compilación cruzada Windows y build CGO de la
+   app; captura real de la página Diagnóstico y ejecución de ping en segundo
+   plano con actualización por `IdleAdd`.
+6. **Problemas encontrados:** el ping puede usar ICMP sin privilegios cuando el
+   sistema lo permite (en el equipo funcionó con `icmp-udp`); traceroute usa
+   `traceroute`/`tracepath` si están instalados y devuelve un error claro si no
+   hay implementación; el escáner de puertos exige marcar la casilla de
+   autorización antes de ejecutarse.
+7. **Estado final:** completada.
+8. **Próxima fase:** Fase 5 — Wi-Fi y seguridad.
 
 ### Fase 5 — Wi-Fi y seguridad
 
-Wi-Fi Analyzer según hardware/permisos; Security Monitor con motivos explícitos.
+1. **Objetivo:** análisis Wi-Fi real según hardware y permisos, y monitor de
+   seguridad con motivos explícitos que nunca presente sospechas como amenazas
+   confirmadas.
+2. **Tareas realizadas:**
+   - `modules/domain/wifi.go` con tipos de interfaz, enlace y red escaneada.
+   - `platform.WifiInspector` en todos los proveedores: implementación Linux
+     (`wifi_linux.go`) que detecta interfaces por sysfs y `/proc/net/wireless`,
+     lee el enlace con `iw dev <if> link` y escanea con `iw dev <if> scan` con
+     alternativa `nmcli`; errores centinela `ErrWifiPermission` y `ErrWifiDown`;
+     stub `ErrNotSupported` en otros sistemas (`wifi_other.go`). Parsers con
+     pruebas de fixtures (iw link/scan, nmcli, /proc, sysfs).
+   - Paquete puro `modules/security`: clasifica sockets (escucha, entrante,
+     saliente, local) usando los puertos en escucha y deriva observaciones
+     agregadas con motivos explícitos (escucha TCP en todas las interfaces,
+     conexión entrante desde IP pública, puertos remotos sensibles, proceso con
+     muchos destinos salientes, sockets sin proceso visible). No realiza E/S ni
+     afirma amenazas.
+   - App: nueva página Seguridad (contadores, observaciones con severidad
+     informativa/aviso y conexiones clasificadas) que reutiliza la lectura de
+     sockets de Conexiones; página Wi-Fi real con tarjetas de enlace actual y
+     escaneo en segundo plano cancelable con `gtkui.IdleAdd`, fusión por BSSID
+     y estados claros de permiso, interfaz caída, sin hardware o sin redes.
+     Catálogo ES/EN, textos y pruebas actualizados; Acerca de indica Fase 5
+     completada y siguiente Fase 6.
+3. **Archivos modificados o creados:** `modules/domain/wifi.go`,
+   `modules/platform/interfaces.go`, `modules/platform/registry.go`,
+   `modules/platform/registry_linux.go`, `modules/platform/registry_other.go`,
+   `modules/platform/registry_windows.go`, `modules/platform/stubs.go`,
+   `modules/platform/wifi_linux.go`, `modules/platform/wifi_other.go`,
+   `modules/platform/wifi_linux_test.go`, `modules/platform/registry_test.go`,
+   `modules/platform/registry_linux_test.go`, `modules/security/security.go`,
+   `modules/security/security_test.go`, `modules/app/wifi.go`,
+   `modules/app/security.go`, `modules/app/pages.go`, `modules/app/window.go`,
+   `modules/app/sections.go`, `modules/app/text.go`, `modules/app/text_test.go`,
+   `modules/app/i18n.go`, `README.md`, `README.es.md`,
+   `DEVELOPMENT_PROGRESS.md`.
+4. **Funcionalidades terminadas:** Wi-Fi Analyzer (enlace actual y redes
+   cercanas) y Security Monitor (resumen, observaciones explícitas y
+   conexiones clasificadas).
+5. **Pruebas realizadas:** tests de parsers Wi-Fi con fixtures y sysfs
+   temporal, tests de clasificación/observaciones de seguridad, tests de textos
+   ES/EN y catálogo; comprobación manual con `wlan0` caída (estado claro y error
+   `ErrWifiDown` al escanear); capturas reales de las páginas Seguridad y
+   Wi-Fi; `gofmt`, `go vet`, `go test -race`, `make headers`, `make build`,
+   compilación cruzada Windows y build CGO de la app.
+6. **Problemas encontrados:** el escaneo Wi-Fi depende de hardware presente y
+   de permisos (`CAP_NET_ADMIN` o NetworkManager); en el equipo de prueba
+   `wlan0` está caída, por lo que la app muestra el estado y explica que hay que
+   activarla antes de escanear. Las observaciones de seguridad son heurísticas
+   y se presentan siempre con su motivo, sin calificarlas como amenazas.
+7. **Estado final:** completada.
+8. **Próxima fase:** Fase 6 — Estadísticas.
 
 ### Fase 6 — Estadísticas
 
-Históricos por minuto/hora/día, por aplicación/interfaz/protocolo/IP, picos,
-exportación CSV/JSON.
+1. **Objetivo:** históricos reales por minuto, hora y día de tráfico y pruebas,
+   desglose por las dimensiones disponibles (interfaz, destino IP/host/URL,
+   protocolo de prueba y eventos), picos y exportación CSV/JSON, sin simular
+   datos que el store no persiste.
+2. **Tareas realizadas:**
+   - `modules/store`: consultas agregadas sobre `metrics` con SQLite/JSON1
+     (`MetricBuckets`, `MetricGroups`, `ExtremeMetric`, `CounterBuckets`) con
+     validación de etiquetas e intervalo; deltas de contadores que ignoran
+     reinicios y el primer valor sin referencia.
+   - `modules/stats`: paquete puro que construye un `Snapshot` por intervalo
+     (tráfico por interfaz, tasas, ping/DNS/HTTP, eventos), desglose por
+     interfaz, destino y protocolo, picos y exportadores CSV/JSON; `Empty()`
+     distingue un rango sin datos.
+   - CLI `sentinel stats --granularity minute|hour|day --window`: tabla, CSV o
+     JSON según `--format`; sale con código 2 si no hay datos.
+   - App: página Estadísticas que sustituye el antiguo resumen con tarjeta
+     pendiente; mantiene las tarjetas actuales, añade selector de rango,
+     gráfica de tráfico por intervalo, tablas de intervalos, picos,
+     interfaces, destinos, protocolos y eventos, una tarjeta explícita de
+     límites de los datos y exportación CSV/JSON a carpeta con nombre generado
+     y escritura atómica. La carga se ejecuta en segundo plano (cancelable, con
+     guarda de secuencia y recarga automática cada 15 s mientras la página está
+     visible).
+   - Catálogo ES/EN, textos y pruebas actualizados; Acerca de indica Fase 6
+     completada y siguiente Fase 7.
+3. **Archivos modificados o creados:** `modules/store/aggregate.go`,
+   `modules/store/aggregate_test.go`, `modules/stats/stats.go`,
+   `modules/stats/export.go`, `modules/stats/stats_test.go`,
+   `modules/cmd/sentinel/stats.go`, `modules/cmd/sentinel/stats_test.go`,
+   `modules/cmd/sentinel/root.go`, `modules/cmd/sentinel/root_test.go`,
+   `modules/app/stats.go` (sustituye a `modules/app/pages.go`, eliminado),
+   `modules/app/stats_test.go`, `modules/app/text.go`, `modules/app/text_test.go`,
+   `modules/app/i18n.go`, `modules/app/window.go`, `README.md`, `README.es.md`,
+   `DEVELOPMENT_PROGRESS.md`.
+4. **Funcionalidades terminadas:** estadísticas históricas por intervalo,
+   desglose por interfaz/destino/protocolo/eventos, picos y exportación
+   CSV/JSON (app y `sentinel stats`).
+5. **Pruebas realizadas:** tests de consultas agregadas y deltas con store
+   temporal; tests de `stats` con fixtures (intervalos, alineación UTC, reinicios
+   de contadores, picos, casos vacíos y validación), exportadores CSV/JSON;
+   tests de la CLI (`stats` tabla/CSV/JSON, sin datos e flags inválidos); tests
+   de la app (ventana de rangos, nombres/rutas de exportación, escritura atómica
+   CSV/JSON) y de textos ES/EN; verificación final con `gofmt`, `go vet`,
+   `go test -race`, `make headers`, `make build`, compilación cruzada Windows,
+   `make app`/CGO de la app, captura de la página Estadísticas y consulta real
+   con `sentinel stats`.
+6. **Problemas encontrados:** el store no persiste tráfico por aplicación ni
+   por protocolo de transporte (TCP/UDP/ICMP); esas dimensiones solo existen en
+   vivo en Conexiones, Seguridad, Paquetes y Protocolos. La tarjeta de límites
+   de la página lo explica y no se muestran datos inventados. Los contadores
+   acumulados no cuentan reinicios ni el primer intervalo del rango, y los
+   intervalos están alineados en UTC. Sin diálogo de archivos en GTK, la
+   exportación usa una carpeta escrita en un campo y escritura atómica con
+   archivo temporal + renombrado.
+7. **Estado final:** completada.
+8. **Próxima fase:** Fase 7 — Optimización y estabilidad.
+
+### Corrección de UI y temas (2026-12-22)
+
+1. **Problema:** la app se bloqueaba y no respondía al cambio de paneles. La
+   carga síncrona de `dashboard.Loader.Load` (~1,3–1,4 s con la DB real) se
+   ejecutaba en el hilo GTK en cada tick de 1 s, por lo que el bucle principal
+   quedaba ocupado casi todo el tiempo; además la consulta de la métrica más
+   reciente escaneaba y ordenaba toda la tabla `metrics` (~150 ms por tick).
+2. **Solución de refresco:** `refresh()` ahora ejecuta la apertura y
+   `Loader.Load` en una goroutine con single-flight, cancelación al cerrar,
+   fusión de peticiones pendientes (`refreshAgain`) y guarda de secuencia; el
+   resultado se aplica en el hilo GTK con `gtkui.IdleAdd` (dropeando resultados
+   obsoletos y cerrando el store abierto si ya no aplica). Se añadió caché de
+   `usage` en `dashboard.Loader` con TTL de 15 s e invalidación explícita al
+   pulsar refrescar. La migración `0003_metrics_ts_index.sql` crea el índice
+   `idx_metrics_ts` sobre `metrics(ts)` para resolver la métrica más reciente
+   por índice (verificado: carga en caché ~37–45 ms en la copia migrada).
+3. **Temas:** catálogo de temas en `modules/app/style.go` (`themeSpec` con ID,
+   flag oscuro y paleta de 14 colores) con `auto`, `light`, `dark`, `nord`,
+   `summer`, `oled-matrix`, `pinky` y `winter`; `auto` resuelve a claro/oscuro
+   según el sistema. `prefs.go` valida los nuevos IDs conservando los antiguos,
+   `settings.go` muestra un selector envolvente (`FlowBox` + botones
+   `nav-item`), `window.go` aplica CSS y colores de gráfica del tema resuelto y
+   `i18n.go` añade las etiquetas ES/EN.
+4. **Archivos:** `modules/app/style.go`, `modules/app/style_test.go` (nuevo),
+   `modules/app/prefs.go`, `modules/app/prefs_test.go`, `modules/app/settings.go`,
+   `modules/app/sections.go`, `modules/app/window.go`, `modules/app/i18n.go`,
+   `modules/dashboard/dashboard.go`, `modules/dashboard/dashboard_test.go`,
+   `modules/store/migrations/0003_metrics_ts_index.sql` (nuevo),
+   `modules/store/schema.sql`, `modules/store/migrations_test.go`,
+   `modules/store/geo_cache_test.go`, `DEVELOPMENT_PROGRESS.md`, `README.md`,
+   `README.es.md`.
+5. **Pruebas:** tests de temas (resolución de todos los IDs, paletas de 14
+   colores válidos, CSS, colores de gráfica, textos ES/EN, prefs con todos los
+   temas), test de caché/invalidación de `usage` con store real temporal, tests
+   de migración a esquema 3 e índice, `go vet`/`go test -race` del núcleo y
+   tests CGO de la app; comprobación visual de la página Opciones con el
+   selector de temas y de la navegación con la app en la DB real migrada.
+   Nota: en este entorno GTK/llvmpipe el proceso mantiene CPU de render en
+   reposo incluso sin tick; el trabajo de refresco medido es ~45 ms de carga y
+   ~35 ms de aplicación por segundo.
+
+### Temas ampliados, animaciones y Acerca de (2026-12-22)
+
+1. **40 temas + automático:** se añadieron OLED, Matrix, Summer, Winter,
+   Pinky, Cyberpunk, Dracula, Nord, Tokyo Night, Sunset, Sunrise, Forest,
+   Ocean, Lavender, Rose Gold, Cherry, Coffee, Mocha, Mint, Peach, Sakura,
+   Amber, Neon, Ghost, Carbon, Arctic, Blood, Royal, Galaxy, Aurora, Desert,
+   Tropical, Candy, Plasma, Slate, Lemon, Midnight, Ruby, Sapphire y Peacock,
+   además de Automático. Claro y oscuro dejan de ser opciones del selector:
+   quedan solo como paletas base que resuelve `auto`. Los valores antiguos de
+   `gui.json` se migran al cargar (`light`/`dark` → `auto`, `oled-matrix` →
+   `matrix`). Cada botón del selector (`FlowBox` envolvente) muestra el nombre
+   y un punto con el color principal del tema.
+2. **Animaciones:** CSS con `transition-property`/`duration` para fondos,
+   texto y bordes en botones, navegación, chips y enlaces sociales, con estados
+   `:active`; `GtkStack` usa un fundido cruzado de 140 ms al cambiar de panel.
+3. **Configuración unificada:** se eliminó la página Opciones; Configuración
+   reúne actualización automática, intervalo, idioma, selector de temas, origen
+   de datos y restablecimiento (conserva el idioma).
+4. **Acerca de:** estructura revisada con tarjeta de proyecto y enlace al
+   repositorio, bloque de desarrollador con foto de perfil de GitHub grande a
+   la izquierda (descarga asíncrona con `net/http`, límite de tamaño,
+   validación de tipo de imagen y escritura atómica en la caché; marcador si
+   falla) y redes sociales como enlaces con icono y el nombre de la red visible
+   (GitHub y Telegram).
+5. **Archivos y pruebas:** `modules/app/style.go`, `style_test.go`, `prefs.go`,
+   `prefs_test.go`, `settings.go`, `window.go`, `i18n.go`, `sections.go`,
+   `gtkui/gtkui.go`, `avatar.go` (nuevo), `avatar_test.go` (nuevo) y
+   documentación. Se probaron catálogo de 41 opciones, paletas válidas, puntos
+   de color y animaciones en CSS, migración de preferencias, descarga/caché y
+   rechazo de respuestas inválidas con servidor local, y compilación CGO de la
+   app; `go vet` y tests de la app pasan.
 
 ### Fase 7 — Optimización y estabilidad
 
@@ -303,7 +810,11 @@ Pruebas completas, memoria, permisos, documentación final.
 - Motor funcional e instalado: `sentinel`/`sentineld` en `~/.local/bin`,
   servicio systemd --user activo, app de escritorio instalada y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
-  dispositivos LAN, uso hoy/mes/proyección y eventos con títulos en español.
+  dispositivos LAN, uso hoy/mes/proyección y eventos con títulos en español, y
+  ofrece diagnóstico interactivo bajo demanda (ping, traceroute, DNS, whois,
+  puertos, IP, velocidad, TLS y cabeceras HTTP), análisis Wi-Fi, monitor de
+  seguridad con observaciones explícitas y estadísticas históricas con picos y
+  exportación CSV/JSON; `sentinel stats` ofrece el mismo histórico en el CLI.
 - Confirmado en commit `9e5c99f` («Modified UI and added a dashboard…»).
 
 ## 10. Funcionalidades implementadas
@@ -311,6 +822,15 @@ Pruebas completas, memoria, permisos, documentación final.
 - Daemon de muestreo (interfaces, ping, dispositivos, WAN, geo) con eventos.
 - CLI completo y TUI.
 - App nativa GTK de solo lectura con refresco automático y estados vacíos claros.
+- Diagnóstico interactivo en la app: ping, traceroute/tracepath, DNS, whois,
+  escáner TCP autorizado, IP/geo, test de velocidad, TLS y cabeceras HTTP.
+- Análisis Wi-Fi en la app: enlace actual y escaneo de redes cercanas con
+  estados claros según hardware/permisos.
+- Monitor de seguridad en la app: sockets clasificados y observaciones
+  heurísticas con motivos explícitos, sin afirmar amenazas.
+- Estadísticas históricas: intervalos por minuto/hora/día, desglose por
+  interfaz y destino de prueba (IP/host/URL), protocolos de prueba, eventos por
+  tipo, picos y exportación CSV/JSON desde la app y con `sentinel stats`.
 - `sentinel gui` como lanzador; página de escritorio en el menú de aplicaciones.
 - Uso contabilizado por día/mes con proyección (`modules/usage`).
 
@@ -343,17 +863,45 @@ Todas las marcadas `[ ]`/`[~]` en la sección 7 de este documento.
 8. **Un solo timer central** (`gtkui.TimeoutAdd` de 1 s): el intervalo de datos
    es múltiplo del tick (1/2/5 s) y se puede pausar; no hay temporizadores por
    módulo ni cargas duplicadas.
-9. **Tema por recarga de un único proveedor CSS:** `AddCSS` reutiliza un solo
-   `GtkCssProvider`; claro/oscuro/automático cambian solo los colores de estado.
-10. **Páginas futuras honestas:** Diagnostics, Wi-Fi (análisis), Security
-    (monitor de conexiones) y las exportaciones se muestran como bloques
-    «pendiente · Fase N», nunca con datos simulados.
+9. **Temas por recarga de un único proveedor CSS:** `AddCSS` reutiliza un solo
+   `GtkCssProvider`; `auto` resuelve a claro/oscuro según el sistema y los temas
+   adicionales (OLED Matrix, Nord, Summer, Pinky, Winter) cambian paleta, CSS y
+   colores de las gráficas sin reconstruir widgets.
+10. **Páginas futuras honestas:** las exportaciones y funciones aún no
+    implementadas se muestran como bloques «pendiente · Fase N», nunca con
+    datos simulados.
+11. **Diagnóstico bajo demanda:** la app sigue siendo de solo lectura sobre la
+    base de datos; las herramientas de Diagnóstico solo hacen peticiones de red
+    cuando el usuario pulsa «Ejecutar», se cancelan al salir o cambiar de
+    idioma, se actualizan en el hilo de GTK con `gtkui.IdleAdd` y el escáner de
+    puertos exige confirmación de autorización.
+12. **Seguridad sin alarmismo:** `modules/security` solo clasifica sockets y
+    produce observaciones con el motivo explícito; la UI las presenta como
+    avisos o información, nunca como amenazas confirmadas, y el monitor de
+    conexiones reutiliza la misma lectura de sockets que la página Conexiones.
+13. **Wi-Fi según hardware y permisos:** `platform.WifiInspector` devuelve
+    listas vacías si no hay hardware, `ErrNotSupported` fuera de Linux y
+    errores centinela claros si faltan permisos o la interfaz está caída; el
+    escaneo se ejecuta en segundo plano y se cancela al salir o cambiar de
+    idioma.
+14. **Estadísticas honestas y acotadas a lo persistido:** `modules/stats`
+    agrega únicamente las métricas y eventos guardados (interfaces, sondas
+    ping/DNS/HTTP, eventos); el tráfico por aplicación y por protocolo de
+    transporte no se persiste y se indica en la propia página. Los intervalos
+    están alineados en UTC, los contadores ignoran reinicios y el primer
+    intervalo del rango, la carga se hace en segundo plano con cancelación y
+    guarda de secuencia, y la exportación escribe de forma atómica en la
+    carpeta indicada.
+15. **Refresco sin bloquear GTK:** `dashboard.Loader.Load` corre fuera del hilo
+    de la interfaz en un único vuelo por ventana; los ticks concurrentes se
+    fusionan, el cierre cancela la carga y los resultados obsoletos se
+    descartan. La caché de `usage` (TTL 15 s, invalidable al refrescar a mano)
+    evita repetir tres escaneos por tick, y el índice `idx_metrics_ts`
+    (migración 3) hace inmediata la consulta de la métrica más reciente.
 
 ## 14. Próximos pasos
 
-1. Fase 2: gateway por interfaz; después, Connections Monitor (TCP/UDP con PID y proceso) y
-   Processes Monitor (netlink/`/proc`), Routing Table y ARP/Neighbor Inspector.
-2. Gráfica de tráfico del Dashboard con historial incremental limitado
-   (sin reconstruir widgets en cada refresco).
-3. Reducir la actividad de refresco con la ventana minimizada (pendiente Fase 1).
-4. Actualizar este documento tras cada avance.
+1. Fase 7 — Optimización y estabilidad: pruebas completas, memoria, permisos y
+   documentación final.
+2. Actualizar este documento tras cada avance.
+

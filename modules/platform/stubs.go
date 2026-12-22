@@ -20,7 +20,9 @@ type (
 	stubICMP        struct{ err error }
 	stubDNS         struct{ err error }
 	stubHTTP        struct{ err error }
+	stubTracer      struct{ err error }
 	stubARP         struct{ err error }
+	stubWifi        struct{ err error }
 	stubNotifier    struct{ err error }
 	stubServiceMgr  struct{ err error }
 )
@@ -41,8 +43,20 @@ func (s stubHTTP) Probe(_ context.Context, url string) (domain.HTTPResult, error
 	return domain.HTTPResult{}, fmt.Errorf("probe %s: %w", url, s.err)
 }
 
+func (s stubTracer) Trace(_ context.Context, host string, _ int) (domain.TraceResult, error) {
+	return domain.TraceResult{}, fmt.Errorf("trace %s: %w", host, s.err)
+}
+
 func (s stubARP) Scan(_ context.Context, iface string) ([]domain.Device, error) {
 	return nil, fmt.Errorf("scan %s: %w", iface, s.err)
+}
+
+func (s stubWifi) Interfaces(context.Context) ([]domain.WifiInterface, error) {
+	return nil, fmt.Errorf("wifi interfaces: %w", s.err)
+}
+
+func (s stubWifi) Scan(_ context.Context, iface string) ([]domain.WifiNetwork, error) {
+	return nil, fmt.Errorf("wifi scan %s: %w", iface, s.err)
 }
 
 func (s stubNotifier) Send(context.Context, domain.Event) error {
@@ -68,7 +82,9 @@ func stubProvider(err error, paths Paths, caps Capabilities) Provider {
 		ICMP:        stubICMP{err},
 		DNS:         stubDNS{err},
 		HTTP:        stubHTTP{err},
+		Tracer:      stubTracer{err},
 		ARP:         stubARP{err},
+		Wifi:        stubWifi{err},
 		Notifier:    stubNotifier{err},
 		ServiceMgr:  stubServiceMgr{err},
 		Paths:       paths,

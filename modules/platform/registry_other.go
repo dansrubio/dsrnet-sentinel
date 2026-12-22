@@ -21,9 +21,12 @@ func Detect(ctx context.Context) (Provider, error) {
 	p := stubProvider(ErrNotSupported, staticPaths{}, Capabilities{Platform: "other"})
 	p.ServiceMgr = NewLinuxServiceMgr()
 	p.ARP = NewLinuxARPScanner()
+	p.DeviceInfo = NewDeviceInfoDiscoverer()
 	p.NetCounters = NewProcNetDevReader()
 	p.ICMP = NewICMPPinger(false)
 	p.DNS = NewSystemDNS()
 	p.HTTP = NewHTTPClientProber()
+	p.Tracer = NewTracer()
+	p.Wifi = NewWifiInspector()
 	return p, nil
 }

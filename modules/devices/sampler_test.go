@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
+	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
 )
 
 // fakeScanner returns one programmed scan per call.
@@ -139,6 +140,72 @@ func TestNoChangeNoEventsAndVendorOptIn(t *testing.T) {
 	}
 	if len(events) != 0 {
 		t.Errorf("unchanged scan events = %+v, want none", events)
+	}
+}
+
+// fakeDeviceInfo returns programmed models by IP and counts calls.
+type fakeDeviceInfo struct {
+	models map[string]platform.DeviceInfo
+	calls  int
+	err    error
+}
+
+func (f *fakeDeviceInfo) Discover(_ context.Context, _ []string) (map[string]platform.DeviceInfo, error) {
+	f.calls++
+	if f.err != nil {
+		return nil, f.err
+	}
+	return f.models, nil
+}
+
+func TestDeviceInfoModelLabelAndRefresh(t *testing.T) {
+	clock := newTestClock()
+	scanner := &fakeScanner{scans: []fakeScan{{devices: []domain.Device{devA}}}}
+	info := &fakeDeviceInfo{models: map[string]platform.DeviceInfo{
+		devA.IP: {Model: "Archer C6"},
+	}}
+	s := NewSampler(scanner, WithClock(clock.Now), WithDeviceInfo(info))
+	ctx := context.Background()
+
+	metrics, _, err := s.Sample(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if m := findMetric(metrics, "device_present", devA.MAC); m == nil || m.Labels.Get("model") != "Archer C6" {
+		t.Fatalf("model label = %+v, want Archer C6", m)
+	}
+	if info.calls != 1 {
+		t.Errorf("discover calls = %d, want 1", info.calls)
+	}
+	for i := 1; i < modelRefreshScans-1; i++ {
+		clock.Advance(time.Minute)
+		if _, _, err := s.Sample(ctx); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if info.calls != 1 {
+		t.Errorf("discover calls before refresh = %d, want 1", info.calls)
+	}
+	clock.Advance(time.Minute)
+	if _, _, err := s.Sample(ctx); err != nil {
+		t.Fatal(err)
+	}
+	if info.calls != 2 {
+		t.Errorf("discover calls after refresh = %d, want 2", info.calls)
+	}
+}
+
+func TestDeviceInfoErrorKeepsScan(t *testing.T) {
+	clock := newTestClock()
+	scanner := &fakeScanner{scans: []fakeScan{{devices: []domain.Device{devA}}}}
+	info := &fakeDeviceInfo{err: errors.New("discovery down")}
+	s := NewSampler(scanner, WithClock(clock.Now), WithDeviceInfo(info))
+	metrics, _, err := s.Sample(context.Background())
+	if err != nil {
+		t.Fatalf("Sample = %v, want nil error on discovery failure", err)
+	}
+	if m := findMetric(metrics, "device_present", devA.MAC); m == nil || m.Labels.Get("model") != "" {
+		t.Errorf("model label = %+v, want empty", m)
 	}
 }
 

@@ -27,9 +27,12 @@ func Detect(ctx context.Context) (Provider, error) {
 	p := stubProvider(ErrNotSupported, paths, windowsCapabilities())
 	p.ServiceMgr = NewLinuxServiceMgr()
 	p.ARP = NewLinuxARPScanner()
+	p.DeviceInfo = NewDeviceInfoDiscoverer()
 	p.NetCounters = NewProcNetDevReader()
 	p.ICMP = NewICMPPinger(false) // unprivileged is the safest choice on Windows
 	p.DNS = NewSystemDNS()
 	p.HTTP = NewHTTPClientProber()
+	p.Tracer = NewTracer()
+	p.Wifi = NewWifiInspector()
 	return p, nil
 }

@@ -7,6 +7,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"sync"
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
@@ -24,6 +25,17 @@ const (
 	devicesScanLimit = 5000
 	// eventsLimit bounds the events returned in one load.
 	eventsLimit = 200
+	// historyScanLimit bounds the rate samples read back to build the charts.
+	historyScanLimit = 1200
+	// latencyScanLimit bounds the ping samples read back for the latency chart.
+	latencyScanLimit = 600
+	// trafficPointsLimit is the number of traffic samples drawn in the chart.
+	trafficPointsLimit = 120
+	// latencyPointsLimit is the number of latency samples drawn in the chart.
+	latencyPointsLimit = 60
+	// usageCacheTTL is how long a computed day/month usage summary is reused
+	// across Load calls; the month query is the most expensive read.
+	usageCacheTTL = 15 * time.Second
 )
 
 // IfaceRow is the newest rx/tx rate of one interface, in bytes per second.
@@ -53,6 +65,7 @@ type DeviceRow struct {
 	Iface    string
 	Hostname string
 	Vendor   string
+	Model    string
 	LastSeen time.Time
 }
 
@@ -64,6 +77,21 @@ type UsageSummary struct {
 	MonthTxBytes uint64
 	ProjRxBytes  uint64
 	ProjTxBytes  uint64
+}
+
+// TrafficPoint is the summed download and upload rate (bytes per second) of
+// all interfaces at one timestamp, for the traffic chart.
+type TrafficPoint struct {
+	At     time.Time
+	RxRate float64
+	TxRate float64
+}
+
+// LatencyPoint is the average ping response time (milliseconds) at one
+// timestamp, for the latency chart.
+type LatencyPoint struct {
+	At    time.Time
+	RTTMS float64
 }
 
 // EventRow is one event, flattened for display.
@@ -86,6 +114,7 @@ type Snapshot struct {
 	Stale        bool
 	LastMetricAt *time.Time
 	Geo          string
+	PublicIP     string
 	Interfaces   []IfaceRow
 	Ping         []PingRow
 	Devices      []DeviceRow
@@ -93,14 +122,25 @@ type Snapshot struct {
 	EventsOpen   int64
 	Events24h    int64
 	Events       []EventRow
+	Traffic      []TrafficPoint
+	Latency      []LatencyPoint
 }
 
-// Loader loads Snapshots from a read-only store reader.
+// Loader loads Snapshots from a read-only store reader. It is safe for
+// concurrent Load calls unless the optional live interface lister is not.
 type Loader struct {
 	reader    *store.Reader
 	storePath string
 	clock     func() time.Time
 	ifaces    InterfaceLister
+
+	// Usage is cached for usageCacheTTL because the month scans are costly
+	// on large stores. The lock only guards the cache, never a DB query.
+	usageMu    sync.Mutex
+	usageGen   uint64
+	usageValid bool
+	usageAt    time.Time
+	usage      UsageSummary
 }
 
 // InterfaceLister reads the current configuration of the host interfaces.
@@ -139,6 +179,8 @@ func (l *Loader) Load(ctx context.Context) (Snapshot, error) {
 		Ping:        make([]PingRow, 0),
 		Devices:     make([]DeviceRow, 0),
 		Events:      make([]EventRow, 0),
+		Traffic:     make([]TrafficPoint, 0),
+		Latency:     make([]LatencyPoint, 0),
 	}
 	r := l.reader
 
@@ -164,10 +206,16 @@ func (l *Loader) Load(ctx context.Context) (Snapshot, error) {
 	if snap.Devices, err = loadDevices(ctx, r); err != nil {
 		return Snapshot{}, err
 	}
-	if snap.Usage, err = loadUsage(ctx, r, now); err != nil {
+	if snap.Usage, err = l.cachedUsage(ctx, r, now); err != nil {
 		return Snapshot{}, err
 	}
 	if snap.Events, snap.EventsOpen, snap.Events24h, err = loadEvents(ctx, r, now); err != nil {
+		return Snapshot{}, err
+	}
+	if snap.Traffic, err = loadTrafficHistory(ctx, r); err != nil {
+		return Snapshot{}, err
+	}
+	if snap.Latency, err = loadLatencyHistory(ctx, r); err != nil {
 		return Snapshot{}, err
 	}
 
@@ -177,6 +225,43 @@ func (l *Loader) Load(ctx context.Context) (Snapshot, error) {
 	}
 	if len(geoMS) > 0 {
 		snap.Geo = joinGeoLine(geoMS[0].Labels)
+		snap.PublicIP = geoMS[0].Labels.Get("ip")
 	}
 	return snap, nil
+}
+
+// InvalidateUsage discards the cached usage totals so the next Load
+// recomputes them (for example after a manual refresh).
+func (l *Loader) InvalidateUsage() {
+	l.usageMu.Lock()
+	l.usageGen++
+	l.usageValid = false
+	l.usageMu.Unlock()
+}
+
+// cachedUsage returns the cached day/month usage summary while it is fresh
+// relative to now, or computes and stores a new one. Results computed across
+// an invalidation are returned but not cached.
+func (l *Loader) cachedUsage(ctx context.Context, r *store.Reader, now time.Time) (UsageSummary, error) {
+	l.usageMu.Lock()
+	if l.usageValid && !now.Before(l.usageAt) && now.Sub(l.usageAt) < usageCacheTTL {
+		summary := l.usage
+		l.usageMu.Unlock()
+		return summary, nil
+	}
+	gen := l.usageGen
+	l.usageMu.Unlock()
+
+	summary, err := loadUsage(ctx, r, now)
+	if err != nil {
+		return UsageSummary{}, err
+	}
+	l.usageMu.Lock()
+	if l.usageGen == gen {
+		l.usage = summary
+		l.usageAt = now
+		l.usageValid = true
+	}
+	l.usageMu.Unlock()
+	return summary, nil
 }

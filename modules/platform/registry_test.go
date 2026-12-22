@@ -61,10 +61,13 @@ func TestStubsReturnTheirError(t *testing.T) {
 	_, ping := p.ICMP.Ping(ctx, "host", 1)
 	_, lookup := p.DNS.Lookup(ctx, "host", "")
 	_, probe := p.HTTP.Probe(ctx, "http://host")
+	_, trace := p.Tracer.Trace(ctx, "host", 5)
 	_, scan := p.ARP.Scan(ctx, "eth0")
+	_, wifiIfaces := p.Wifi.Interfaces(ctx)
+	_, wifiScan := p.Wifi.Scan(ctx, "wlan0")
 	_, status := p.ServiceMgr.Status(ctx)
 	errs := []error{
-		read, ping, lookup, probe, scan, status,
+		read, ping, lookup, probe, trace, scan, wifiIfaces, wifiScan, status,
 		p.Notifier.Send(ctx, domain.Event{}),
 		p.ServiceMgr.Install(ctx, ServiceSpec{}),
 		p.ServiceMgr.Uninstall(ctx),

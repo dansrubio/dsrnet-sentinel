@@ -1,0 +1,69 @@
+// modules/app/prefs_test.go
+// Tests for the GUI preferences file.
+// Depends only on the standard library; no window is opened.
+package main
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+)
+
+func TestPrefsRoundTrip(t *testing.T) {
+	path := filepath.Join(t.TempDir(), "sub", prefsFile)
+	got, err := loadPrefs(path, langEN)
+	if err != nil || got != defaultPrefs(langEN) {
+		t.Fatalf("missing file: %+v, %v", got, err)
+	}
+	want := prefs{Language: langES, Theme: "matrix", RefreshSecs: 5, AutoRefresh: false}
+	if err := want.save(path); err != nil {
+		t.Fatal(err)
+	}
+	if got, err = loadPrefs(path, langEN); err != nil || got != want {
+		t.Errorf("got %+v, %v; want %+v", got, err, want)
+	}
+}
+
+func TestPrefsAllThemes(t *testing.T) {
+	path := filepath.Join(t.TempDir(), prefsFile)
+	for _, theme := range themeChoices {
+		want := prefs{Language: langEN, Theme: theme, RefreshSecs: 2, AutoRefresh: true}
+		if err := want.save(path); err != nil {
+			t.Fatalf("theme %q: save: %v", theme, err)
+		}
+		got, err := loadPrefs(path, langES)
+		if err != nil || got != want {
+			t.Errorf("theme %q: got %+v, %v; want %+v", theme, got, err, want)
+		}
+	}
+}
+
+func TestPrefsInvalid(t *testing.T) {
+	path := filepath.Join(t.TempDir(), prefsFile)
+	write := func(s string) {
+		if err := os.WriteFile(path, []byte(s), 0o600); err != nil {
+			t.Fatal(err)
+		}
+	}
+	write(`{"language":"fr","theme":"neon","refresh_seconds":0}`)
+	if got, err := loadPrefs(path, langES); err != nil || got.Language != langES ||
+		got.Theme != "neon" || got.RefreshSecs != defaultRefreshSecs || !got.AutoRefresh {
+		t.Errorf("bad language/refresh: %+v, %v", got, err)
+	}
+	write(`{"language":"es","theme":"unknown-theme","refresh_seconds":1,"auto_refresh":true}`)
+	if got, err := loadPrefs(path, langES); err != nil || got != defaultPrefs(langES) {
+		t.Errorf("bad theme: %+v, %v", got, err)
+	}
+	for alias, want := range map[string]string{
+		"light": "auto", "dark": "auto", "oled-matrix": "matrix",
+	} {
+		write(`{"language":"es","theme":"` + alias + `","refresh_seconds":1,"auto_refresh":true}`)
+		if got, err := loadPrefs(path, langES); err != nil || got.Theme != want {
+			t.Errorf("alias %q: got %+v, %v; want theme %q", alias, got, err, want)
+		}
+	}
+	write("{")
+	if got, err := loadPrefs(path, langES); err == nil || got != defaultPrefs(langES) {
+		t.Errorf("bad JSON: %+v, %v", got, err)
+	}
+}

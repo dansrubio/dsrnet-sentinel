@@ -28,6 +28,9 @@ const (
 // hostnameTimeout bounds one reverse DNS lookup.
 const hostnameTimeout = 500 * time.Millisecond
 
+// modelRefreshScans is how often, in scans, LAN model metadata is refreshed.
+const modelRefreshScans = 6
+
 // Sampler scans the LAN and reports which devices are present.
 //
 // It keeps the previous scan, so it is stateful and not safe for concurrent
@@ -35,12 +38,15 @@ const hostnameTimeout = 500 * time.Millisecond
 // does not log: the caller decides what to do with errors.
 type Sampler struct {
 	scanner        platform.ARPScanner
+	deviceInfo     platform.DeviceInfoDiscoverer
 	iface          string
 	resolveHosts   bool
 	resolveVendors bool
 	now            func() time.Time
 	prev           map[string]domain.Device
 	prevOrder      []string
+	models         map[string]string
+	scanCount      uint64
 	firstScan      bool
 }
 
@@ -63,6 +69,12 @@ func WithResolveVendors(enabled bool) Option {
 	return func(s *Sampler) { s.resolveVendors = enabled }
 }
 
+// WithDeviceInfo enables looking up model metadata advertised on the LAN.
+// Lookups are best-effort: errors and timeouts leave the model empty.
+func WithDeviceInfo(discoverer platform.DeviceInfoDiscoverer) Option {
+	return func(s *Sampler) { s.deviceInfo = discoverer }
+}
+
 // WithClock replaces time.Now, which makes scans deterministic in tests.
 func WithClock(now func() time.Time) Option {
 	return func(s *Sampler) {
@@ -78,6 +90,7 @@ func NewSampler(scanner platform.ARPScanner, opts ...Option) *Sampler {
 		scanner:   scanner,
 		now:       time.Now,
 		prev:      make(map[string]domain.Device),
+		models:    make(map[string]string),
 		firstScan: true,
 	}
 	for _, opt := range opts {
@@ -106,6 +119,10 @@ func (s *Sampler) Sample(ctx context.Context) ([]domain.Metric, []domain.Event, 
 		return nil, nil, err
 	}
 	now := s.now().UTC()
+	s.scanCount++
+	if s.deviceInfo != nil && (s.scanCount == 1 || s.scanCount%modelRefreshScans == 0) {
+		s.refreshModels(ctx, scanned)
+	}
 	current := s.prepare(ctx, scanned, now)
 
 	var metrics []domain.Metric
@@ -186,9 +203,41 @@ func (s *Sampler) prepare(ctx context.Context, scanned []domain.Device, now time
 		if s.resolveHosts && d.Hostname == "" {
 			d.Hostname = lookupHostname(ctx, d.IP)
 		}
+		if model := s.models[macKey(d.MAC)]; model != "" {
+			d.Model = model
+		}
 		out = append(out, d)
 	}
 	return dedupByMAC(out)
+}
+
+// refreshModels asks the discoverer about the scanned IPs and caches each
+// model by MAC. Failures are ignored: model data is optional metadata.
+func (s *Sampler) refreshModels(ctx context.Context, scanned []domain.Device) {
+	ips := make([]string, 0, len(scanned))
+	for _, d := range scanned {
+		if d.IP != "" {
+			ips = append(ips, d.IP)
+		}
+	}
+	if len(ips) == 0 {
+		return
+	}
+	discovered, err := s.deviceInfo.Discover(ctx, ips)
+	if err != nil {
+		return
+	}
+	for _, d := range scanned {
+		info, ok := discovered[d.IP]
+		if !ok || info.Model == "" || d.MAC == "" {
+			continue
+		}
+		mac := d.MAC
+		if hw, err := ParseMAC(mac); err == nil {
+			mac = hw.String()
+		}
+		s.models[macKey(mac)] = info.Model
+	}
 }
 
 // lookupHostname resolves one IP with a short timeout; failures give "".
@@ -220,7 +269,7 @@ func (s *Sampler) remember(current []domain.Device) {
 func labelsOf(d domain.Device) domain.Labels {
 	return domain.Labels{
 		"mac": d.MAC, "ip": d.IP, "iface": d.Iface,
-		"hostname": d.Hostname, "vendor": d.Vendor,
+		"hostname": d.Hostname, "vendor": d.Vendor, "model": d.Model,
 	}
 }
 

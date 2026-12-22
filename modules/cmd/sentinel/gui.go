@@ -35,9 +35,10 @@ func newGuiCmd(g *globalFlags) *cobra.Command {
 		Short: "Open the native desktop GUI.",
 		Long: `Open the native desktop GUI (a separate dsrnet-sentinel-app window).
 
-The window is organised in sections — Resumen, Red, Dispositivos, Uso y
-Eventos — and refreshes itself from the store every two seconds. It is
-read-only and never starts sentineld: start the daemon first so there is
+The sidebar groups the sections into Monitoring, Analysis and Application,
+the last one holding Settings, Options (language and theme) and About. The
+window is available in Spanish and English and refreshes itself from the
+store every second by default. It is read-only and never starts sentineld: start the daemon first so there is
 data to show. Close the window to stop it.
 
 The app binary is built separately because a native GUI toolkit needs CGO,

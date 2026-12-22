@@ -1,15 +1,20 @@
 // modules/app/window.go
-// The main window: header bar, section sidebar and the periodic refresh.
-// Used by main.go; depends on modules/dashboard, modules/store and the minimal GTK binding (gtkui).
+// The main window: header bar, grouped sidebar, appearance and the periodic refresh.
+// Used by main.go; depends on the page files, style.go, prefs.go, modules/dashboard, modules/store and the minimal GTK binding (gtkui).
 package main
 
 import (
 	"context"
-	"fmt"
+	"errors"
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
+	"github.com/dansrubio/dsrnet-sentinel/modules/config"
 	"github.com/dansrubio/dsrnet-sentinel/modules/dashboard"
+	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
+	"github.com/dansrubio/dsrnet-sentinel/modules/packets"
+	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
+	"github.com/dansrubio/dsrnet-sentinel/modules/stats"
 	"github.com/dansrubio/dsrnet-sentinel/modules/store"
 )
 
@@ -18,8 +23,10 @@ import (
 // changed from Configuration & About without recreating timers.
 const tickInterval = 1000 * time.Millisecond
 
-// defaultRefreshSecs is the data reload interval until the user changes it.
-const defaultRefreshSecs = 1
+// minimizedRefreshTicks slows the reload cadence while the window is
+// minimized: the expensive database and /proc reads happen once every ten
+// ticks instead of every refresh interval.
+const minimizedRefreshTicks = 10
 
 // app holds the window widgets and the data source. Widget rows for the
 // variable-length sections are created on demand and reused, hiding the
@@ -30,20 +37,62 @@ type app struct {
 	loader    *dashboard.Loader
 	storePath string
 	win       *gtkui.ApplicationWindow
+	prov      platform.Provider
+	cfg       config.Config
 
 	statusLabel *gtkui.Label
+	refreshBtn  *gtkui.Button
 
-	resState, resUpdated, resGeo, resError               *gtkui.Label
+	// Preferences and where they live.
+	prefs      prefs
+	prefsPath  string
+	dbPath     string
+	dataDir    string
+	systemDark bool
+	theme      themeSpec
+	charts     []*gtkui.Chart
+
+	// Navigation of the current content.
+	stack   *gtkui.Stack
+	navBtns map[string]*gtkui.Button
+	current string
+
+	resError                                             *gtkui.Label
+	resErrorCard                                         *gtkui.Box
 	resIfaces, resDevices, resEvents, resDayRx, resDayTx *gtkui.Label
+	resChart                                             trafficChartW
+	ipFlow                                               *gtkui.FlowBox
+	ipSig                                                string
+	ipEmpty                                              *gtkui.Label
+	copyNote                                             *gtkui.Label
+	usoChart                                             trafficChartW
 	ifaceBox                                             *gtkui.Box
 	ifaceEmpty                                           *gtkui.Label
 	ifaceRows                                            []ifaceRowW
+	pingChart                                            latencyChartW
+	connSummary                                          *gtkui.Label
+	connBox                                              *gtkui.Box
+	connEmpty                                            *gtkui.Label
+	connRows                                             []connRowW
+	procSummary                                          *gtkui.Label
+	procBox                                              *gtkui.Box
+	procEmpty                                            *gtkui.Label
+	procRows                                             []processRowW
+	routeSummary                                         *gtkui.Label
+	routeBox                                             *gtkui.Box
+	routeEmpty                                           *gtkui.Label
+	routeRows                                            []routeRowW
+	neighborSummary                                      *gtkui.Label
+	neighborBox                                          *gtkui.Box
+	neighborEmpty                                        *gtkui.Label
+	neighborRows                                         []neighborRowW
 	pingBox                                              *gtkui.Box
 	pingEmpty                                            *gtkui.Label
 	pingRows                                             []pingRowW
 	devBox                                               *gtkui.Box
 	devEmpty                                             *gtkui.Label
-	devRows                                              []deviceRowW
+	devNote                                              *gtkui.Label
+	devRows                                              []*deviceRowW
 	usoDayRx, usoDayTx, usoMonthRx, usoMonthTx           rateRow
 	usoProjRx, usoProjTx                                 rateRow
 	evSummary                                            *gtkui.Label
@@ -51,63 +100,211 @@ type app struct {
 	evEmpty                                              *gtkui.Label
 	evRows                                               []eventRowW
 
-	// Central refresh state (single timer for the whole window).
-	tickCount   int
-	refreshSecs int
-	paused      bool
-	theme       string
+	// Live packet capture and PCAP pages.
+	captureCancel     context.CancelFunc
+	captureEvents     chan captureEvent
+	captureIface      string
+	captureIfaceNames []string
+	captureRunning    bool
+	captureTotal      int
+	captureFrames     []packets.Frame
+	captureErr        error
+	captureIfaceDrop  *gtkui.DropDown
+	captureIfaceSlot  *gtkui.Box
+	captureStartBtn   *gtkui.Button
+	captureStopBtn    *gtkui.Button
+	captureStatus     *gtkui.Label
+	captureSummary    *gtkui.Label
+	pktBox            *gtkui.Box
+	pktEmpty          *gtkui.Label
+	pktRows           []packetRowW
+	protoSummary      *gtkui.Label
+	protoBox          *gtkui.Box
+	protoEmpty        *gtkui.Label
+	protoRows         []protoRowW
+	pcapSummary       *gtkui.Label
+	pcapEntry         *gtkui.Entry
+	pcapStatus        *gtkui.Label
 
-	wifiList, wifiEmpty             *gtkui.Label
-	stUsage, stEvents, stPing       *gtkui.Label
-	cfgIntervalLabel, cfgThemeLabel *gtkui.Label
-	cfgAuto                         *gtkui.CheckButton
+	// Interactive diagnostics; jobs run off the GTK thread and report back via IdleAdd.
+	diagTools map[string]*diagTool
+
+	// Live socket snapshot shared by Connections and Security.
+	conns   []domain.Connection
+	connErr error
+
+	// Security monitor.
+	secSummary, secListen, secInbound, secOutbound, secLocal *gtkui.Label
+	secFindingBox, secConnBox                                *gtkui.Box
+	secFindingEmpty, secConnSummary, secConnEmpty            *gtkui.Label
+	secFindingRows                                           []findingRowW
+	secConnRows                                              []connRowW
+
+	// Wi-Fi analyzer.
+	wifiBox, wifiScanBox                       *gtkui.Box
+	wifiEmpty, wifiScanStatus, wifiScanSummary *gtkui.Label
+	wifiScanEmpty                              *gtkui.Label
+	wifiScanBtn                                *gtkui.Button
+	wifiIfaceRows                              []wifiIfaceRowW
+	wifiScanRows                               []wifiNetRowW
+	wifiIfaceNames                             []string
+	wifiConnected                              map[string]struct{}
+	wifiNetworks                               []domain.WifiNetwork
+	wifiScanHint                               string
+	wifiScanHintBad                            bool
+	wifiScanning                               bool
+	wifiScanCancel                             context.CancelFunc
+
+	// Central refresh state (single timer for the whole window).
+	tickCount int
+
+	// Background load state: only one load runs at a time; all widget changes
+	// happen on the GTK thread through gtkui.IdleAdd.
+	refreshSeq    int
+	refreshBusy   bool
+	refreshAgain  bool
+	refreshCancel context.CancelFunc
+	closed        bool
+
+	// Statistics history; loads run off the GTK thread and report back via IdleAdd.
+	statsPreset        int
+	statsSeq           int
+	statsLoading       bool
+	statsCancel        context.CancelFunc
+	statsSnap          *stats.Snapshot
+	statsLoadedAt      time.Time
+	statsStatus        *gtkui.Label
+	statsChart         *gtkui.Chart
+	statsChartEmpty    *gtkui.Label
+	statsChartMeta     *gtkui.Label
+	statsReloadBtn     *gtkui.Button
+	statsBucketSummary *gtkui.Label
+	statsBucketBox     *gtkui.Box
+	statsBucketEmpty   *gtkui.Label
+	statsBucketRows    []statsRowW
+	statsPeaksBox      *gtkui.Box
+	statsPeaksEmpty    *gtkui.Label
+	statsPeaksRows     []statsRowW
+	statsIfaceBox      *gtkui.Box
+	statsIfaceEmpty    *gtkui.Label
+	statsIfaceRows     []statsRowW
+	statsDestSummary   *gtkui.Label
+	statsDestBox       *gtkui.Box
+	statsDestEmpty     *gtkui.Label
+	statsDestRows      []statsRowW
+	statsProtoBox      *gtkui.Box
+	statsProtoEmpty    *gtkui.Label
+	statsProtoRows     []statsRowW
+	statsEventBox      *gtkui.Box
+	statsEventEmpty    *gtkui.Label
+	statsEventRows     []statsRowW
+	statsExportEntry   *gtkui.Entry
+	statsExportStatus  *gtkui.Label
+
+	stUsage, stEvents, stPing *gtkui.Label
+
+	// About page avatar cache and the widget slot that displays it.
+	avatarFile   string
+	avatarPath   string
+	avatarSlot   *gtkui.Box
+	avatarChild  gtkui.Widgetter
+	avatarCancel context.CancelFunc
 }
 
-// buildWindow creates the window content once, on first activation.
+type navGroup struct {
+	title string
+	items []navItem
+}
+
+// navGroups is the order of the modules in the sidebar. It is a function
+// because the pages themselves can rebuild the sidebar (language change).
+func navGroups() []navGroup {
+	return []navGroup{
+		{"group.monitor", []navItem{
+			{"overview", "view-grid-symbolic", (*app).buildResumen},
+			{"network", "network-wired-symbolic", (*app).buildRed},
+			{"connections", "network-server-symbolic", (*app).buildConnections},
+			{"devices", "computer-symbolic", (*app).buildDevices},
+			{"processes", "utilities-system-monitor-symbolic", (*app).buildProcesses},
+			{"routes", "go-jump-symbolic", (*app).buildRoutes},
+			{"neighbors", "address-book-new-symbolic", (*app).buildNeighbors},
+			{"statistics", "view-list-ordered-symbolic", (*app).buildStats},
+		}},
+		{"group.traffic", []navItem{
+			{"traffic", "network-transmit-receive-symbolic", (*app).buildUso},
+			{"packets", "view-list-bullet-symbolic", (*app).buildPackets},
+			{"protocols", "view-sort-ascending-symbolic", (*app).buildProtocols},
+			{"pcap", "document-save-symbolic", (*app).buildPCAP},
+		}},
+		{"group.analysis", []navItem{
+			{"events", "dialog-warning-symbolic", (*app).buildEventos},
+			{"security", "security-high-symbolic", (*app).buildSecurity},
+			{"diagnostics", "applications-engineering-symbolic", (*app).buildDiagnostics},
+			{"wifi", "network-wireless-symbolic", (*app).buildWifi},
+		}},
+		{"group.app", []navItem{
+			{"settings", "preferences-system-symbolic", (*app).buildSettings},
+			{"about", "help-about-symbolic", (*app).buildAbout},
+		}},
+	}
+}
+
+type navItem struct {
+	name, icon string
+	build      func(*app) *gtkui.Box
+}
+
+// tr translates a message key into the selected language.
+func (a *app) tr(key string, args ...any) string { return a.prefs.Language.t(key, args...) }
+
+// buildWindow creates the window once, on first activation.
 func (a *app) buildWindow(gtkApp *gtkui.Application) {
 	win := gtkui.NewApplicationWindow(gtkApp)
 	win.SetTitle("Network Inspector")
-	win.SetDefaultSize(1140, 700)
+	win.SetDefaultSize(1140, 740)
 	a.win = win
-	a.refreshSecs = defaultRefreshSecs
-	a.theme = "auto"
+	a.systemDark = gtkui.SystemPrefersDark() // read before we override it
 
 	header := gtkui.NewHeaderBar()
-	refreshBtn := gtkui.NewButtonFromIconName("view-refresh")
-	refreshBtn.SetTooltipText("Actualizar ahora")
-	refreshBtn.ConnectClicked(func() { a.refresh() })
-	header.PackStart(refreshBtn)
+	a.refreshBtn = gtkui.NewButtonFromIconName("view-refresh-symbolic")
+	a.refreshBtn.ConnectClicked(func() {
+		a.statsLoadedAt = time.Time{}
+		if a.loader != nil {
+			a.loader.InvalidateUsage()
+		}
+		a.refresh()
+	})
+	header.PackStart(a.refreshBtn)
 	a.statusLabel = newLabel("", "dim")
 	header.PackEnd(a.statusLabel)
 	win.SetTitlebar(header)
 
-	win.AddCSS(cssForTheme(a.theme))
-
-	network := pageBox()
-	a.buildRedInto(network)
-	network.Append(gtkui.NewSeparator(false))
-	a.buildDevicesInto(network)
-
-	stack := gtkui.NewStack()
-	stack.AddTitled(scrolledPage(a.buildResumen()), "dashboard", "Dashboard")
-	stack.AddTitled(scrolledPage(network), "network", "Network")
-	stack.AddTitled(scrolledPage(a.buildUso()), "traffic", "Traffic")
-	stack.AddTitled(scrolledPage(a.buildDiagnostics()), "diagnostics", "Diagnostics")
-	stack.AddTitled(scrolledPage(a.buildWifi()), "wifi", "Wi-Fi")
-	stack.AddTitled(scrolledPage(a.buildEventos()), "security", "Security")
-	stack.AddTitled(scrolledPage(a.buildStats()), "statistics", "Statistics")
-	stack.AddTitled(scrolledPage(a.buildConfig()), "config", "Configuration & About")
-	stack.SetHExpand(true)
-
-	sidebar := gtkui.NewStackSidebar()
-	sidebar.SetStack(stack)
-
-	mainBox := gtkui.NewBox(false, 0)
-	mainBox.Append(sidebar)
-	mainBox.Append(stack)
-	win.SetChild(mainBox)
+	a.applyTheme()
+	a.statsPreset = statsDefaultPreset
+	a.current = navGroups()[0].items[0].name
+	if a.prov.Paths != nil {
+		a.avatarFile = avatarCachePath(a.prov.Paths.CacheDir())
+		a.avatarPath = existingAvatar(a.avatarFile)
+	}
+	a.buildContent()
 
 	win.ConnectCloseRequest(func() bool {
+		a.closed = true
+		a.refreshSeq++
+		a.refreshAgain = false
+		if a.refreshCancel != nil {
+			a.refreshCancel()
+			a.refreshCancel = nil
+		}
+		if a.avatarCancel != nil {
+			a.avatarCancel()
+			a.avatarCancel = nil
+		}
+		a.refreshBusy = false
+		a.stopDiagnostics()
+		a.stopWifiScan()
+		a.stopCapture()
+		a.stopStats()
 		if a.st != nil {
 			_ = a.st.Close()
 			a.st = nil
@@ -117,117 +314,327 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 
 	win.Present()
 	a.refresh()
+	a.startAvatar()
 	gtkui.TimeoutAdd(int(tickInterval.Milliseconds()), func() bool {
 		a.tick()
 		return true
 	})
 }
 
-// tick is the single central timer callback: it reloads the data every
-// refreshSecs ticks (skipped entirely while paused) without ever stacking
-// loads, because each reload is synchronous and short.
-func (a *app) tick() {
-	a.tickCount++
-	if a.paused {
+// buildContent creates the sidebar and pages in the current language. It runs
+// at start and again when the language changes.
+func (a *app) buildContent() {
+	a.refreshBtn.SetTooltipText(a.tr("header.refresh"))
+	a.stopDiagnostics()
+	a.stopWifiScan()
+	a.stopCapture()
+	a.stopStats()
+	a.diagTools = nil
+	// The rows belong to the previous pages; they are created again on demand.
+	a.ifaceRows, a.pingRows, a.connRows, a.procRows, a.routeRows, a.neighborRows, a.devRows, a.evRows =
+		nil, nil, nil, nil, nil, nil, nil, nil
+	a.statsStatus, a.statsChart, a.statsChartEmpty, a.statsChartMeta, a.statsReloadBtn = nil, nil, nil, nil, nil
+	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty = nil, nil, nil
+	a.statsPeaksBox, a.statsPeaksEmpty = nil, nil
+	a.statsIfaceBox, a.statsIfaceEmpty = nil, nil
+	a.statsDestSummary, a.statsDestBox, a.statsDestEmpty = nil, nil, nil
+	a.statsProtoBox, a.statsProtoEmpty = nil, nil
+	a.statsEventBox, a.statsEventEmpty = nil, nil
+	a.statsExportEntry, a.statsExportStatus = nil, nil
+	a.statsBucketRows, a.statsPeaksRows, a.statsIfaceRows = nil, nil, nil
+	a.statsDestRows, a.statsProtoRows, a.statsEventRows = nil, nil, nil
+	a.statsSnap, a.statsLoadedAt, a.statsLoading = nil, time.Time{}, false
+	a.secFindingRows, a.secConnRows = nil, nil
+	a.secSummary, a.secListen, a.secInbound, a.secOutbound, a.secLocal = nil, nil, nil, nil, nil
+	a.secFindingBox, a.secConnBox, a.secFindingEmpty = nil, nil, nil
+	a.secConnSummary, a.secConnEmpty = nil, nil
+	a.conns, a.connErr = nil, nil
+	a.wifiIfaceRows, a.wifiScanRows = nil, nil
+	a.wifiIfaceNames, a.wifiConnected = nil, nil
+	a.wifiNetworks, a.wifiScanHint, a.wifiScanHintBad = nil, "", false
+	a.wifiBox, a.wifiScanBox, a.wifiEmpty = nil, nil, nil
+	a.wifiScanStatus, a.wifiScanSummary, a.wifiScanEmpty, a.wifiScanBtn = nil, nil, nil, nil
+	a.wifiScanCancel = nil
+	a.ipSig, a.charts = "", nil
+	a.pktRows, a.protoRows = nil, nil
+	a.captureIfaceDrop, a.captureIfaceSlot, a.captureStartBtn, a.captureStopBtn = nil, nil, nil, nil
+	a.captureStatus, a.captureSummary, a.pktBox, a.pktEmpty = nil, nil, nil, nil
+	a.protoSummary, a.protoBox, a.protoEmpty = nil, nil, nil
+	a.pcapSummary, a.pcapEntry, a.pcapStatus = nil, nil, nil
+	a.captureIfaceNames = nil
+	a.avatarSlot, a.avatarChild = nil, nil
+
+	a.stack = gtkui.NewStack()
+	a.stack.SetCrossfade(140)
+	a.stack.SetHExpand(true)
+	a.navBtns = make(map[string]*gtkui.Button)
+	nav := gtkui.NewBox(true, 2)
+	nav.AddCSSClass("sidebar")
+	nav.SetSizeRequest(220, -1)
+	for _, group := range navGroups() {
+		nav.Append(newLabel(a.tr(group.title), "nav-group"))
+		for _, item := range group.items {
+			a.stack.AddNamed(scrolledPage(item.build(a)), item.name)
+			content := gtkui.NewBox(false, 10)
+			content.Append(gtkui.NewImageFromIconName(item.icon))
+			content.Append(newLabel(a.tr("nav."+item.name), ""))
+			btn := gtkui.NewButton()
+			btn.SetChild(content)
+			btn.AddCSSClass("nav-item")
+			btn.SetTooltipText(a.tr("tip." + item.name))
+			btn.ConnectClicked(func() { a.showPage(item.name) })
+			a.navBtns[item.name] = btn
+			nav.Append(btn)
+		}
+	}
+
+	side := gtkui.NewScrolledWindow()
+	side.SetChild(nav)
+	side.SetSizeRequest(220, -1)
+	mainBox := gtkui.NewBox(false, 0)
+	mainBox.Append(side)
+	mainBox.Append(a.stack)
+	a.win.SetChild(mainBox)
+	a.updatePacketViews()
+	a.showPage(a.current)
+}
+
+// showPage switches to the named page and marks it in the sidebar.
+func (a *app) showPage(name string) {
+	if btn := a.navBtns[a.current]; btn != nil {
+		btn.RemoveCSSClass("selected")
+	}
+	a.current = name
+	a.navBtns[name].AddCSSClass("selected")
+	a.stack.SetVisibleChildName(name)
+	if name == "statistics" {
+		a.maybeLoadStats(time.Now())
+	}
+}
+
+// setLanguage saves the choice and rebuilds the texts, staying on the page.
+func (a *app) setLanguage(l lang) {
+	if l == a.prefs.Language {
 		return
 	}
-	if a.refreshSecs <= 1 || a.tickCount%a.refreshSecs == 0 {
+	a.prefs.Language = l
+	a.buildContent()
+	a.refresh()
+	a.savePrefs() // after refresh, so a failure stays visible in the header
+}
+
+// setTheme saves and applies the selected theme identifier.
+func (a *app) setTheme(theme string) {
+	a.prefs.Theme = theme
+	a.applyTheme()
+	a.savePrefs()
+}
+
+// startAvatar downloads the GitHub profile photo in the background the first
+// time the About page needs it; failures leave the neutral placeholder.
+func (a *app) startAvatar() {
+	if a.closed || a.avatarFile == "" || a.avatarPath != "" || a.avatarCancel != nil {
+		return
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	a.avatarCancel = cancel
+	file := a.avatarFile
+	go func() {
+		path, err := fetchAvatar(ctx, avatarClient, avatarURL, file, avatarMaxBytes)
+		cancel()
+		gtkui.IdleAdd(func() {
+			if a.closed || a.avatarCancel == nil {
+				return
+			}
+			a.avatarCancel = nil
+			if err != nil || path == "" {
+				return
+			}
+			a.avatarPath = path
+			a.fillAvatar()
+		})
+	}()
+}
+
+// applyTheme reloads the single CSS provider with the matching palette.
+func (a *app) applyTheme() {
+	a.theme = resolveTheme(a.prefs.Theme, a.systemDark)
+	gtkui.SetPreferDark(a.theme.Dark)
+	a.win.AddCSS(stylesheet(a.theme))
+	first, second, grid := chartPalette(a.theme)
+	for _, c := range a.charts {
+		c.SetColors(first, second, grid)
+	}
+}
+
+// tick is the single central timer callback: it reloads the data every
+// refreshSecs ticks (skipped entirely while paused) without stacking loads.
+func (a *app) tick() {
+	if a.closed {
+		return
+	}
+	a.tickCount++
+	a.drainCapture()
+	if !a.prefs.AutoRefresh {
+		return
+	}
+	minimized := a.win != nil && a.win.IsMinimized()
+	if shouldRefresh(a.tickCount, a.prefs.RefreshSecs, minimized) {
 		a.refresh()
 	}
 }
 
-const cssBase = `
-.title-big { font-size: 28px; font-weight: bold; }
-.section-title { font-size: 19px; font-weight: bold; }
-.row-title { font-weight: bold; }
-.stat-value { font-size: 22px; font-weight: bold; }
-.dim { opacity: 0.72; font-size: 92%; }
-.card-title { font-weight: bold; }
-frame { padding: 4px; }
-`
-
-// cssForTheme returns the stylesheet for "auto" (follows the system),
-// "light" or "dark". Only the state colours differ between themes; the
-// rest of the palette comes from the system GTK theme.
-func cssForTheme(theme string) string {
-	switch theme {
-	case "light":
-		return cssBase + ".ok { color: #2e7d32; }\n.bad { color: #c62828; }\n"
-	case "dark":
-		return cssBase + ".ok { color: #7cc47f; }\n.bad { color: #e57373; }\n"
-	default:
-		return cssBase + ".ok { color: #2e7d32; }\n.bad { color: #c62828; }\n" +
-			"@media (prefers-color-scheme: dark) {\n" +
-			"  .ok { color: #7cc47f; }\n  .bad { color: #e57373; }\n}\n"
+// shouldRefresh reports whether the central timer should reload on this tick.
+// A minimized window reloads once every minimizedRefreshTicks regardless of
+// the configured interval; a zero or negative interval falls back to 1.
+func shouldRefresh(tick, refreshSecs int, minimized bool) bool {
+	if refreshSecs <= 0 {
+		refreshSecs = 1
 	}
+	if minimized {
+		return tick%minimizedRefreshTicks == 0
+	}
+	return tick%refreshSecs == 0
 }
 
-// applyTheme swaps the stylesheet (the single CSS provider is reloaded).
-func (a *app) applyTheme(theme string) {
-	a.theme = theme
-	if a.win != nil {
-		a.win.AddCSS(cssForTheme(theme))
-	}
-	names := map[string]string{"auto": "Automático", "light": "Claro", "dark": "Oscuro"}
-	if a.cfgThemeLabel != nil {
-		a.cfgThemeLabel.SetText("Tema actual: " + names[theme])
-	}
-}
-
-// refresh reloads every section. A missing store or a read error is shown to
+// refresh starts a background reload of every section. Only one load runs at
+// a time; explicit requests while busy are coalesced into one follow-up. All
+// widget updates stay on the GTK thread through IdleAdd, so slow database
+// reads never freeze navigation. A missing store or a read error is shown to
 // the user in plain language instead of failing silently.
 func (a *app) refresh() {
-	now := time.Now()
-	if a.loader == nil {
-		st, loader, err := a.tryOpen()
-		if err != nil {
-			a.showNoData(err)
-			return
-		}
-		a.st, a.loader = st, loader
-	}
-	snap, err := a.loader.Load(context.Background())
-	if err != nil {
-		a.showLoadError(err)
+	if a.closed {
 		return
 	}
-	a.resError.SetVisible(false)
-	a.updateResumen(snap, now)
+	if a.refreshBusy {
+		a.refreshAgain = true
+		return
+	}
+	a.refreshBusy = true
+	a.refreshSeq++
+	seq := a.refreshSeq
+	ctx, cancel := context.WithCancel(context.Background())
+	a.refreshCancel = cancel
+	loader := a.loader
+	tryOpen := a.tryOpen
+	go func() {
+		now := time.Now()
+		var opened *store.Store
+		if loader == nil {
+			st, ld, err := tryOpen()
+			if err != nil {
+				a.finishRefresh(seq, now, dashboard.Snapshot{}, nil, nil, err)
+				return
+			}
+			opened, loader = st, ld
+		}
+		snap, err := loader.Load(ctx)
+		a.finishRefresh(seq, now, snap, opened, loader, err)
+	}()
+}
+
+// finishRefresh hands a background load result back to the GTK loop.
+func (a *app) finishRefresh(seq int, now time.Time, snap dashboard.Snapshot,
+	opened *store.Store, loader *dashboard.Loader, loadErr error) {
+	gtkui.IdleAdd(func() {
+		a.applyRefresh(seq, now, snap, opened, loader, loadErr)
+	})
+}
+
+// applyRefresh renders a completed load on the GTK thread. Results from a
+// superseded request or a closed window are dropped; a store opened by a
+// dropped request is closed here.
+func (a *app) applyRefresh(seq int, now time.Time, snap dashboard.Snapshot,
+	opened *store.Store, loader *dashboard.Loader, loadErr error) {
+	if a.closed || seq != a.refreshSeq {
+		if opened != nil {
+			_ = opened.Close()
+		}
+		return
+	}
+	a.refreshBusy = false
+	if a.refreshCancel != nil {
+		a.refreshCancel()
+		a.refreshCancel = nil
+	}
+	if opened != nil && loader != nil {
+		a.st, a.loader = opened, loader
+	}
+	if loadErr != nil {
+		if opened == nil && loader == nil {
+			a.showNoData(loadErr)
+		} else {
+			a.showLoadError(loadErr)
+		}
+		a.continueRefresh()
+		return
+	}
+	a.resErrorCard.SetVisible(false)
+	a.updateCaptureInterfaces(snap)
+	a.updateResumen(snap)
 	a.updateRed(snap, now)
+	a.updateConnections()
+	a.updateSecurity()
+	a.updateProcesses()
+	a.updateRoutes()
+	a.updateNeighbors()
 	a.updateDevices(snap, now)
 	a.updateUso(snap)
 	a.updateEventos(snap)
 	a.updateWifi(snap)
 	a.updateStats(snap)
+	a.maybeLoadStats(now)
 	if snap.Stale {
-		a.statusLabel.SetText("Sin datos recientes")
+		a.statusLabel.SetText(a.tr("status.stale"))
 	} else {
-		a.statusLabel.SetText("En vivo · actualizado ahora")
+		a.statusLabel.SetText("")
+	}
+	a.continueRefresh()
+}
+
+// continueRefresh runs one coalesced explicit reload after the previous load.
+func (a *app) continueRefresh() {
+	if a.refreshAgain && !a.closed {
+		a.refreshAgain = false
+		a.refresh()
 	}
 }
 
-// showNoData explains, in Resumen, that there is nothing to show yet and what
+// showNoData explains, in the overview, that there is nothing to show yet and what
 // to do about it; the other sections render their empty states.
 func (a *app) showNoData(err error) {
-	a.statusLabel.SetText("Sin datos")
-	a.resState.SetText("Sin datos todavía")
-	setStateClass(a.resState, false)
-	a.resUpdated.SetText("")
-	a.resGeo.SetVisible(false)
-	a.resError.SetText(fmt.Sprintf("No se pudo abrir la base de datos:\n%s\n\nInicia el servicio con «sentineld» (o ejecútalo con --foreground) y los datos aparecerán aquí automáticamente en unos segundos.", err))
-	a.resError.SetVisible(true)
+	a.statusLabel.SetText(a.tr("status.none"))
+	reason := err.Error()
+	var missing missingDBError
+	if errors.As(err, &missing) {
+		reason = a.tr("error.noDB", missing.path)
+	}
+	a.resError.SetText(a.tr("error.open", reason))
+	a.resErrorCard.SetVisible(true)
 	empty := dashboard.Snapshot{}
+	a.updateIPs(empty)
+	a.updateTrafficChart(a.resChart, nil)
 	a.updateRed(empty, time.Now())
+	a.updateConnections()
+	a.updateSecurity()
+	a.updateProcesses()
+	a.updateRoutes()
+	a.updateNeighbors()
 	a.updateDevices(empty, time.Now())
 	a.updateUso(empty)
 	a.updateEventos(empty)
 	a.updateWifi(empty)
 	a.updateStats(empty)
+	a.stopStats()
+	a.statsSnap = nil
+	a.statsLoadedAt = time.Time{}
+	a.clearStatsView("stats.noHistory")
+	a.setStatsStatus("", false)
 }
 
 // showLoadError keeps the last shown data and reports the failure.
 func (a *app) showLoadError(err error) {
-	a.statusLabel.SetText("Error de lectura")
-	a.resError.SetText(fmt.Sprintf("No se pudieron leer los datos: %s\nSe reintentará en unos segundos; los valores mostrados pueden estar desactualizados.", err))
-	a.resError.SetVisible(true)
+	a.statusLabel.SetText(a.tr("status.readError"))
+	a.resError.SetText(a.tr("error.read", err.Error()))
+	a.resErrorCard.SetVisible(true)
 }

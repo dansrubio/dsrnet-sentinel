@@ -250,9 +250,9 @@ func TestSchemaDocMatchesMigrations(t *testing.T) {
 }
 
 // TestOpenUpgradesV1Database rewinds a current database to version 1 (drops
-// geo_cache) and checks that Open applies only migration 0002, that
-// OpenReadOnly still works on the version 1 file, and that version 2 is
-// reached afterwards.
+// geo_cache and the later metrics index) and checks that Open applies the
+// pending migrations, that OpenReadOnly still works on the version 1 file,
+// and that the latest version is reached afterwards.
 func TestOpenUpgradesV1Database(t *testing.T) {
 	path := t.TempDir() + "/telemetry.db"
 	s, err := Open(path)
@@ -261,6 +261,9 @@ func TestOpenUpgradesV1Database(t *testing.T) {
 	}
 	if _, err := s.db.Exec(`DROP TABLE geo_cache`); err != nil {
 		t.Fatalf("drop geo_cache: %v", err)
+	}
+	if _, err := s.db.Exec(`DROP INDEX idx_metrics_ts`); err != nil {
+		t.Fatalf("drop idx_metrics_ts: %v", err)
 	}
 	if _, err := s.db.Exec(`UPDATE schema_version SET version = 1`); err != nil {
 		t.Fatalf("rewind schema_version: %v", err)
@@ -286,11 +289,35 @@ func TestOpenUpgradesV1Database(t *testing.T) {
 		t.Fatalf("Open upgrade: %v", err)
 	}
 	defer up.Close()
-	if v, err := up.SchemaVersion(context.Background()); err != nil || v != 2 {
-		t.Fatalf("upgraded SchemaVersion = %d, %v; want 2, nil", v, err)
+	if v, err := up.SchemaVersion(context.Background()); err != nil || v != latestMigrationVersion(t) {
+		t.Fatalf("upgraded SchemaVersion = %d, %v; want %d, nil", v, err, latestMigrationVersion(t))
 	}
 	if !tableExists(t, up.db, "geo_cache") {
-		t.Error("geo_cache table missing after the v1 -> v2 upgrade")
+		t.Error("geo_cache table missing after the v1 upgrade")
+	}
+	rows, err := up.db.Query(`PRAGMA index_list(metrics)`)
+	if err != nil {
+		t.Fatalf("index_list(metrics): %v", err)
+	}
+	defer rows.Close()
+	found := false
+	for rows.Next() {
+		var (
+			seq, unique, partial int
+			name, origin         string
+		)
+		if err := rows.Scan(&seq, &name, &unique, &origin, &partial); err != nil {
+			t.Fatalf("scan index_list: %v", err)
+		}
+		if name == "idx_metrics_ts" {
+			found = true
+		}
+	}
+	if err := rows.Err(); err != nil {
+		t.Fatalf("index_list rows: %v", err)
+	}
+	if !found {
+		t.Error("idx_metrics_ts missing after the v1 upgrade")
 	}
 }
 

@@ -138,6 +138,7 @@ func serve(ctx context.Context, cfg config.Config, p platform.Provider, logger *
 		DNS:         p.DNS,
 		HTTP:        p.HTTP,
 		ARPScanner:  p.ARP,
+		DeviceInfo:  p.DeviceInfo,
 		GeoProvider: geo.NewIPWhoisProvider(geo.Options{
 			Timeout: cfg.Geo.Timeout.Std(),
 			BaseURL: cfg.Geo.BaseURL,

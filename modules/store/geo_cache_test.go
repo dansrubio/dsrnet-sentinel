@@ -134,14 +134,14 @@ func TestGeoCachePutRejectsEmptyKeyOrPayload(t *testing.T) {
 	}
 }
 
-func TestGeoCacheSchemaVersionIsTwo(t *testing.T) {
+func TestGeoCacheSchemaIsMigrated(t *testing.T) {
 	s := newTestStore(t)
 	got, err := s.SchemaVersion(context.Background())
 	if err != nil {
 		t.Fatalf("SchemaVersion: %v", err)
 	}
-	if got != 2 {
-		t.Errorf("SchemaVersion = %d, want 2 after migration 0002", got)
+	if got < 2 {
+		t.Errorf("SchemaVersion = %d, want at least 2 after migration 0002", got)
 	}
 	if want := latestMigrationVersion(t); got != want {
 		t.Errorf("SchemaVersion = %d, want latest %d", got, want)

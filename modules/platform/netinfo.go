@@ -24,14 +24,16 @@ func ListInterfaces(ctx context.Context) ([]domain.InterfaceInfo, error) {
 	if err != nil {
 		return nil, fmt.Errorf("list interfaces: %w", err)
 	}
+	gateways := defaultGateways()
 	out := make([]domain.InterfaceInfo, 0, len(ifaces))
 	for _, ifc := range ifaces {
 		info := domain.InterfaceInfo{
-			Name:    ifc.Name,
-			Up:      ifc.Flags&net.FlagUp != 0,
-			Running: ifc.Flags&net.FlagRunning != 0,
-			MAC:     ifc.HardwareAddr.String(),
-			MTU:     ifc.MTU,
+			Name:     ifc.Name,
+			Up:       ifc.Flags&net.FlagUp != 0,
+			Running:  ifc.Flags&net.FlagRunning != 0,
+			MAC:      ifc.HardwareAddr.String(),
+			MTU:      ifc.MTU,
+			Gateways: gateways[ifc.Name],
 		}
 		if addrs, err := ifc.Addrs(); err == nil {
 			for _, a := range addrs {

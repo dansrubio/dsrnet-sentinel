@@ -39,17 +39,21 @@ func newTestLoader(t *testing.T) *Loader {
 	}
 	eth0 := domain.Labels{"iface": "eth0"}
 	ms := []domain.Metric{
+		m(now.Add(-15*time.Second), "iface", "rx_rate", eth0, 500),
+		m(now.Add(-15*time.Second), "iface", "tx_rate", eth0, 250),
 		m(now.Add(-5*time.Second), "iface", "rx_rate", eth0, 1000),
 		m(now.Add(-5*time.Second), "iface", "tx_rate", eth0, 2000),
 		m(dayStart.Add(time.Minute), "iface", "rx_bytes", eth0, 1000),
 		m(now.Add(-5*time.Second), "iface", "rx_bytes", eth0, 3000),
 		m(now.Add(-10*time.Second), "ping", "ok", domain.Labels{"target": "1.1.1.1"}, 1),
+		m(now.Add(-40*time.Second), "ping", "rtt_ms", domain.Labels{"target": "1.1.1.1"}, 20),
 		m(now.Add(-10*time.Second), "ping", "rtt_ms", domain.Labels{"target": "1.1.1.1"}, 12.5),
 		m(now.Add(-20*time.Second), "lan", "device_present", domain.Labels{
 			"mac": "aa:bb:cc:dd:ee:ff", "ip": "192.168.1.10", "iface": "eth0", "hostname": "host-a",
+			"model": "Archer C6",
 		}, 1),
 		m(now.Add(-30*time.Second), "geo", "geo_info", domain.Labels{
-			"city": "Mountain View", "country": "United States", "asn": "AS15169",
+			"ip": "203.0.113.5", "city": "Mountain View", "country": "United States", "asn": "AS15169",
 		}, 1),
 	}
 	if _, err := w.WriteMetrics(ctx, ms); err != nil {
@@ -111,8 +115,8 @@ func TestLoadSnapshot(t *testing.T) {
 		t.Errorf("Ping = %+v, want one up 1.1.1.1 row at 12.5ms", snap.Ping)
 	}
 	if len(snap.Devices) != 1 || snap.Devices[0].MAC != "aa:bb:cc:dd:ee:ff" ||
-		snap.Devices[0].Hostname != "host-a" {
-		t.Errorf("Devices = %+v, want host-a", snap.Devices)
+		snap.Devices[0].Hostname != "host-a" || snap.Devices[0].Model != "Archer C6" {
+		t.Errorf("Devices = %+v, want host-a and model Archer C6", snap.Devices)
 	}
 	if snap.Usage.DayRxBytes != 2000 {
 		t.Errorf("DayRxBytes = %d, want 2000 (3000-1000)", snap.Usage.DayRxBytes)
@@ -123,6 +127,103 @@ func TestLoadSnapshot(t *testing.T) {
 	}
 	if !strings.Contains(snap.Geo, "Mountain View") {
 		t.Errorf("Geo = %q, want it to mention Mountain View", snap.Geo)
+	}
+	if snap.PublicIP != "203.0.113.5" {
+		t.Errorf("PublicIP = %q, want 203.0.113.5", snap.PublicIP)
+	}
+	if len(snap.Traffic) != 2 || snap.Traffic[0].RxRate != 500 || snap.Traffic[0].TxRate != 250 ||
+		snap.Traffic[1].RxRate != 1000 || snap.Traffic[1].TxRate != 2000 {
+		t.Errorf("Traffic = %+v, want two ascending points 500/250 and 1000/2000", snap.Traffic)
+	}
+	if len(snap.Latency) != 2 || snap.Latency[0].RTTMS != 20 || snap.Latency[1].RTTMS != 12.5 {
+		t.Errorf("Latency = %+v, want two ascending points 20 and 12.5", snap.Latency)
+	}
+}
+
+func TestLoaderUsageCache(t *testing.T) {
+	loader := newTestLoader(t)
+	baseNow := loader.clock()
+	clockNow := baseNow
+	loader.clock = func() time.Time { return clockNow }
+	ctx := context.Background()
+
+	first, err := loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("first Load: %v", err)
+	}
+	if first.Usage.DayRxBytes != 2000 {
+		t.Fatalf("first DayRxBytes = %d, want 2000", first.Usage.DayRxBytes)
+	}
+
+	// Insert a newer counter sample in a separate connection while the
+	// read-only loader stays open (WAL allows both).
+	add := func(value float64, at time.Time) {
+		t.Helper()
+		st, err := store.Open(loader.storePath)
+		if err != nil {
+			t.Fatalf("open writer: %v", err)
+		}
+		defer func() {
+			if err := st.Close(); err != nil {
+				t.Errorf("close writer: %v", err)
+			}
+		}()
+		w, err := st.Writer()
+		if err != nil {
+			t.Fatalf("writer: %v", err)
+		}
+		m := domain.Metric{
+			Timestamp: at.UTC(), Source: "iface", Metric: "rx_bytes",
+			Labels: domain.Labels{"iface": "eth0"}, Value: value,
+		}
+		if _, err := w.WriteMetrics(ctx, []domain.Metric{m}); err != nil {
+			t.Fatalf("write metric: %v", err)
+		}
+	}
+	add(6000, baseNow.Add(-2*time.Second))
+
+	// Within the TTL the cached 2000 is reused even though the store changed.
+	cached, err := loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("cached Load: %v", err)
+	}
+	if cached.Usage.DayRxBytes != 2000 {
+		t.Errorf("cached DayRxBytes = %d, want 2000", cached.Usage.DayRxBytes)
+	}
+	clockNow = baseNow.Add(14 * time.Second)
+	cached, err = loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("14s Load: %v", err)
+	}
+	if cached.Usage.DayRxBytes != 2000 {
+		t.Errorf("14s DayRxBytes = %d, want cached 2000", cached.Usage.DayRxBytes)
+	}
+
+	// At the TTL boundary the summary is recomputed: 1000 -> 3000 -> 6000.
+	clockNow = baseNow.Add(usageCacheTTL)
+	expired, err := loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("expired Load: %v", err)
+	}
+	if expired.Usage.DayRxBytes != 5000 {
+		t.Errorf("expired DayRxBytes = %d, want 5000", expired.Usage.DayRxBytes)
+	}
+
+	add(7000, baseNow.Add(-time.Second))
+	again, err := loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("cached2 Load: %v", err)
+	}
+	if again.Usage.DayRxBytes != 5000 {
+		t.Errorf("cached2 DayRxBytes = %d, want cached 5000", again.Usage.DayRxBytes)
+	}
+	loader.InvalidateUsage()
+	invalidated, err := loader.Load(ctx)
+	if err != nil {
+		t.Fatalf("invalidated Load: %v", err)
+	}
+	if invalidated.Usage.DayRxBytes != 6000 {
+		t.Errorf("invalidated DayRxBytes = %d, want 6000", invalidated.Usage.DayRxBytes)
 	}
 }
 

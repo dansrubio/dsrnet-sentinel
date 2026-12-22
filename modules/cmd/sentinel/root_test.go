@@ -28,7 +28,7 @@ func TestRunHelp(t *testing.T) {
 		t.Fatalf("exit code = %d, want 0 (stderr: %s)", code, errOut.String())
 	}
 	help := out.String()
-	for _, want := range []string{"Usage:", "status", "speed", "events", "ping", "usage", "report", "devices", "wol", "geo", "tui", "daemon", "--config", "--format", "--version"} {
+	for _, want := range []string{"Usage:", "status", "speed", "events", "ping", "usage", "stats", "report", "devices", "wol", "geo", "tui", "daemon", "--config", "--format", "--version"} {
 		if !strings.Contains(help, want) {
 			t.Errorf("help does not mention %q:\n%s", want, help)
 		}

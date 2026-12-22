@@ -1,6 +1,6 @@
 // modules/app/main.go
 // Entry point of the native desktop GUI: loads the configuration like the CLI and opens the window.
-// Used by end users (make app / sentinel gui); depends on modules/config, modules/dashboard, modules/platform, modules/store and the minimal GTK binding (gtkui).
+// Used by end users (make app / sentinel gui); depends on prefs.go, i18n.go, modules/config, modules/dashboard, modules/platform, modules/store and the minimal GTK binding (gtkui).
 package main
 
 import (
@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path/filepath"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
 	"github.com/dansrubio/dsrnet-sentinel/modules/config"
@@ -24,6 +25,11 @@ const appID = "io.github.dansrubio.dsrnet-sentinel"
 // version is the application version shown in Configuration & About; it is
 // overridden at link time when available (-X main.version=...).
 var version = "dev"
+
+// missingDBError reports an absent database; the window translates it.
+type missingDBError struct{ path string }
+
+func (e missingDBError) Error() string { return langEN.t("error.noDB", e.path) }
 
 func main() {
 	configPath := flag.String("config", "", "configuration file (default: XDG config directory)")
@@ -61,12 +67,19 @@ func run(configPath string) error {
 		return err
 	}
 
-	a := &app{tryOpen: func() (*store.Store, *dashboard.Loader, error) {
+	prefsPath := filepath.Join(p.ConfigDir(), prefsFile)
+	userPrefs, err := loadPrefs(prefsPath, detectLang(os.Getenv))
+	if err != nil {
+		// Preferences are cosmetic: report and start with the defaults.
+		fmt.Fprintln(os.Stderr, "warning:", err)
+	}
+
+	a := &app{prefs: userPrefs, prefsPath: prefsPath, dbPath: cfg.ResolvedDBPath(p), dataDir: p.DataDir(), prov: prov, cfg: cfg, tryOpen: func() (*store.Store, *dashboard.Loader, error) {
 		path := cfg.ResolvedDBPath(p)
 		st, err := store.OpenReadOnly(path)
 		if err != nil {
 			if errors.Is(err, store.ErrNotFound) {
-				return nil, nil, fmt.Errorf("no se encontró la base de datos en %s", path)
+				return nil, nil, missingDBError{path}
 			}
 			return nil, nil, err
 		}

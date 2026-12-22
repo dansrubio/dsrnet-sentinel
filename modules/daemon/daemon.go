@@ -39,15 +39,16 @@ const alertCloseTimeout = 5 * time.Second
 type Options struct {
 	Config      config.Config
 	Logger      *slog.Logger
-	Clock       func() time.Time     // default time.Now; also the clock of all samplers
-	Store       *store.Store         // required; opened by the caller, who also closes it
-	NetCounters platform.NetCounters // required if Config.Netdev.Enabled
-	ICMP        platform.ICMPSender  // required if the probe targets include ping
-	DNS         platform.DNSResolver // required if the probe targets include dns
-	HTTP        platform.HTTPProber  // required if the probe targets include http
-	ARPScanner  platform.ARPScanner  // required if Config.Lan.Enabled
-	GeoProvider geo.Provider         // required if Config.Privacy.Geo or Config.Privacy.PublicIP
-	AlertSink   AlertSink            // optional; nil = no alerts
+	Clock       func() time.Time              // default time.Now; also the clock of all samplers
+	Store       *store.Store                  // required; opened by the caller, who also closes it
+	NetCounters platform.NetCounters          // required if Config.Netdev.Enabled
+	ICMP        platform.ICMPSender           // required if the probe targets include ping
+	DNS         platform.DNSResolver          // required if the probe targets include dns
+	HTTP        platform.HTTPProber           // required if the probe targets include http
+	ARPScanner  platform.ARPScanner           // required if Config.Lan.Enabled
+	DeviceInfo  platform.DeviceInfoDiscoverer // optional; LAN model metadata
+	GeoProvider geo.Provider                  // required if Config.Privacy.Geo or Config.Privacy.PublicIP
+	AlertSink   AlertSink                     // optional; nil = no alerts
 }
 
 // Daemon runs the sampling loops. Create it with New.
@@ -128,6 +129,7 @@ func New(opts Options) (*Daemon, error) {
 			devices.WithIface(opts.Config.Lan.Interface),
 			devices.WithResolveHostnames(opts.Config.Privacy.ResolveHostnames),
 			devices.WithResolveVendors(opts.Config.Privacy.ResolveVendors),
+			devices.WithDeviceInfo(opts.DeviceInfo),
 			devices.WithClock(opts.Clock),
 		)
 	}

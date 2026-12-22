@@ -17,9 +17,10 @@ sino el motor.
 
 ## Estado
 
-**Fase 1 (modelo de dominio e interfaces de plataforma).** Los binarios todavía
-solo muestran su versión y terminan. Las funciones siguientes describen el
-alcance previsto, no lo que ya funciona.
+**Fases 1–6 (motor, GUI nativa, análisis de tráfico, diagnóstico, Wi-Fi,
+seguridad y estadísticas).** El demonio, el CLI y la aplicación de escritorio
+ya funcionan con datos reales. La fase 7 (optimización y estabilidad) sigue en
+desarrollo.
 
 ## Qué hace
 
@@ -29,6 +30,23 @@ alcance previsto, no lo que ya funciona.
 - **Diagnóstico de conectividad**: ping ICMP (con alternativa TCP), tiempo de
   resolución DNS, comprobaciones HTTP(S) e inspección de rutas y puerta de
   enlace.
+- **Diagnóstico interactivo**: ping, traceroute/tracepath, consulta DNS, whois,
+  escáner de puertos TCP (con confirmación expresa de autorización), IP/geo,
+  test de velocidad, comprobación SSL/TLS y cabeceras HTTP desde la aplicación
+  de escritorio, con ejecución en segundo plano y resultados copiables.
+- **Análisis Wi-Fi**: estado del enlace inalámbrico (SSID, BSSID, canal,
+  frecuencia, señal, seguridad y velocidad) y escaneo de redes cercanas con
+  `iw` y alternativa `nmcli`; la disponibilidad depende del hardware y de los
+  permisos.
+- **Monitor de seguridad**: clasifica los sockets abiertos (escucha, entrantes,
+  salientes, locales) y genera observaciones heurísticas con motivos
+  explícitos; nunca presenta sospechas como amenazas confirmadas.
+- **Estadísticas históricas**: intervalos por minuto/hora/día de tráfico de
+  interfaz y resultados de pruebas, desglose por interfaz y por destino
+  (IP/host/URL), picos, eventos y exportación CSV/JSON desde la app y con
+  `sentinel stats`. El tráfico histórico por aplicación y por protocolo de
+  transporte no se persiste; las páginas en vivo Conexiones, Seguridad,
+  Paquetes y Protocolos cubren ese desglose.
 - **Descubrimiento en la LAN**: escaneo ARP con alternativas (`ip neigh`,
   `/proc/net/arp`), eventos de aparición y desaparición de dispositivos y
   Wake-on-LAN.
@@ -62,6 +80,9 @@ modules/
   platform/   acceso al sistema operativo
   netdev/     tráfico de interfaces
   probe/      diagnóstico de conectividad
+  diagnostics/ herramientas interactivas de diagnóstico de red
+  security/   clasificación de sockets y observaciones explícitas de seguridad
+  stats/      estadísticas históricas y exportación CSV/JSON
   devices/    descubrimiento en la LAN
   store/      persistencia en SQLite
   alerts/     reglas y notificadores
@@ -103,9 +124,34 @@ make build
 La GUI nativa es **Network Inspector**, un binario opcional separado
 (`dist/dsrnet-sentinel-app`), compilado con CGO contra GTK 4; los binarios
 `sentinel` y `sentineld` siguen siendo `CGO_ENABLED=0`. Ábrela con
-`sentinel gui` o ejecuta el binario directamente. Sus ocho pestañas
-(Dashboard, Network, Traffic, Diagnostics, Wi-Fi, Security, Statistics,
-Configuration & About) se siguen en `DEVELOPMENT_PROGRESS.md`.
+`sentinel gui` o ejecuta el binario directamente. El menú lateral se agrupa en
+Monitoreo (Resumen, Red, Conexiones, Dispositivos, Procesos, Rutas,
+Caché ARP / NDP, Estadísticas), Tráfico (Tráfico, Paquetes, Protocolos, PCAP),
+Análisis (Eventos, Seguridad, Diagnóstico, Wi-Fi) y Aplicación
+(Configuración, Acerca de). Incluye gráficas de tráfico y latencia expandibles, tarjetas de
+direcciones IP agrupadas con copia en un clic, tarjetas de dispositivos con
+botón de copia y el modelo que cada dispositivo anuncia por UPnP/mDNS (el
+fabricante aparece si se activa `resolve_vendors`), captura y análisis de
+paquetes en vivo (socket `AF_PACKET`; requiere
+root o `CAP_NET_RAW`), estadísticas por protocolo, gestión de archivos PCAP
+clásicos y diagnóstico interactivo (ping, traceroute/tracepath, DNS, whois,
+escáner de puertos, IP/geo, test de velocidad, TLS y cabeceras HTTP) con
+resultados copiables; la consulta de IP respeta `privacy.geo`, una página
+Wi-Fi con enlaces actuales y escaneo en segundo plano, y una página Seguridad
+con clasificación de sockets y observaciones explícitas. La página
+Estadísticas muestra el histórico por minuto/hora/día con gráfica de tráfico,
+desglose por interfaz y destino, picos, una nota explícita sobre los límites
+de los datos persistidos y exportación CSV/JSON. Una única página
+Configuración reúne actualización, idioma y 41 opciones de tema (Automático
+más 40 paletas con un punto de su color principal, entre ellas OLED, Matrix,
+Summer, Winter, Pinky, Cyberpunk, Dracula, Nord y Tokyo Night), con respuesta
+breve al pulsar y transiciones de fundido entre paneles. La página Acerca de
+muestra la foto de perfil de GitHub del desarrollador y enlaces con icono y el
+nombre de la red. La interfaz está en español e inglés y las preferencias se
+guardan en `gui.json` junto a `config.toml`. Los snapshots se cargan en
+segundo plano fuera del hilo GTK para que la interfaz siga respondiendo al
+cambiar de panel; una caché de uso y un índice por marca de tiempo aceleran
+los refrescos periódicos. El avance se sigue en `DEVELOPMENT_PROGRESS.md`.
 
 Linux es la plataforma objetivo. Los binarios de Windows se compilan para
 mantener el código portable.

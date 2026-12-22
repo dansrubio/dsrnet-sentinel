@@ -6,6 +6,22 @@ package domain
 
 import "time"
 
+// TraceHop is one hop of a route trace. Timeout marks a hop that did not answer.
+type TraceHop struct {
+	TTL     int
+	Address string
+	Host    string
+	RTT     time.Duration
+	Timeout bool
+}
+
+// TraceResult is the route to one target, with the hops in order.
+type TraceResult struct {
+	Target  string
+	Hops    []TraceHop
+	Reached bool
+}
+
 // Counters are the cumulative byte counters of a network interface.
 type Counters struct {
 	RxBytes, TxBytes uint64
@@ -51,6 +67,7 @@ type Device struct {
 	Iface     string
 	Hostname  string // empty unless opt-in resolution enabled
 	Vendor    string // empty unless opt-in resolution enabled
+	Model     string // model advertised on the LAN (UPnP/mDNS); empty when unknown
 	FirstSeen time.Time
 	LastSeen  time.Time
 	Present   bool

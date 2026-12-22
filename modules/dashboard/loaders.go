@@ -160,6 +160,7 @@ func loadDevices(ctx context.Context, r *store.Reader) ([]DeviceRow, error) {
 			Iface:    m.Labels.Get("iface"),
 			Hostname: m.Labels.Get("hostname"),
 			Vendor:   m.Labels.Get("vendor"),
+			Model:    m.Labels.Get("model"),
 			LastSeen: m.Timestamp.UTC(),
 		})
 	}
@@ -189,6 +190,104 @@ func loadUsage(ctx context.Context, r *store.Reader, now time.Time) (UsageSummar
 		ProjRxBytes:  proj.ProjRx,
 		ProjTxBytes:  proj.ProjTx,
 	}, nil
+}
+
+// loadTrafficHistory reads the newest rx_rate and tx_rate samples, sums all
+// interfaces that share a timestamp and returns the latest points oldest
+// first. The store is read in descending order so old samples are dropped.
+func loadTrafficHistory(ctx context.Context, r *store.Reader) ([]TrafficPoint, error) {
+	rxMS, err := r.LatestMetrics(ctx, store.MetricFilter{
+		Source: "iface", Metric: "rx_rate", Desc: true, Limit: historyScanLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dashboard: traffic rx history: %w", err)
+	}
+	txMS, err := r.LatestMetrics(ctx, store.MetricFilter{
+		Source: "iface", Metric: "tx_rate", Desc: true, Limit: historyScanLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dashboard: traffic tx history: %w", err)
+	}
+	type bucket struct {
+		at     time.Time
+		rx, tx float64
+	}
+	byTime := make(map[int64]*bucket, len(rxMS)+len(txMS))
+	add := func(ms []domain.Metric, download bool) {
+		for _, m := range ms {
+			if m.Timestamp.IsZero() {
+				continue
+			}
+			key := m.Timestamp.UnixNano()
+			b := byTime[key]
+			if b == nil {
+				b = &bucket{at: m.Timestamp.UTC()}
+				byTime[key] = b
+			}
+			v := m.Value
+			if v < 0 {
+				v = 0
+			}
+			if download {
+				b.rx += v
+			} else {
+				b.tx += v
+			}
+		}
+	}
+	add(rxMS, true)
+	add(txMS, false)
+	out := make([]TrafficPoint, 0, len(byTime))
+	for _, b := range byTime {
+		out = append(out, TrafficPoint{At: b.at, RxRate: b.rx, TxRate: b.tx})
+	}
+	slices.SortFunc(out, func(a, b TrafficPoint) int { return a.At.Compare(b.At) })
+	if len(out) > trafficPointsLimit {
+		out = out[len(out)-trafficPointsLimit:]
+	}
+	return out, nil
+}
+
+// loadLatencyHistory averages the rtt_ms samples of all ping targets that
+// share a timestamp and returns the latest points oldest first.
+func loadLatencyHistory(ctx context.Context, r *store.Reader) ([]LatencyPoint, error) {
+	ms, err := r.LatestMetrics(ctx, store.MetricFilter{
+		Source: "ping", Metric: "rtt_ms", Desc: true, Limit: latencyScanLimit,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("dashboard: latency history: %w", err)
+	}
+	type bucket struct {
+		at    time.Time
+		sum   float64
+		count int
+	}
+	byTime := make(map[int64]*bucket, len(ms))
+	for _, m := range ms {
+		if m.Timestamp.IsZero() {
+			continue
+		}
+		key := m.Timestamp.UnixNano()
+		b := byTime[key]
+		if b == nil {
+			b = &bucket{at: m.Timestamp.UTC()}
+			byTime[key] = b
+		}
+		b.sum += m.Value
+		b.count++
+	}
+	out := make([]LatencyPoint, 0, len(byTime))
+	for _, b := range byTime {
+		if b.count == 0 {
+			continue
+		}
+		out = append(out, LatencyPoint{At: b.at, RTTMS: b.sum / float64(b.count)})
+	}
+	slices.SortFunc(out, func(a, b LatencyPoint) int { return a.At.Compare(b.At) })
+	if len(out) > latencyPointsLimit {
+		out = out[len(out)-latencyPointsLimit:]
+	}
+	return out, nil
 }
 
 // loadEvents reads the counts and the events of the last window, newest first.

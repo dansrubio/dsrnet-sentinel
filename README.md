@@ -16,9 +16,10 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phase 1 (domain model and platform interfaces).** The binaries still only
-print their version and exit. The features below describe the planned scope, not
-what works today.
+**Phases 1–6 (engine, native GUI, traffic analysis, diagnostics, Wi-Fi,
+security and statistics).** The daemon, CLI and desktop application already
+work with real data. Phase 7 (optimisation and stability) is still in
+development.
 
 ## What it does
 
@@ -26,6 +27,21 @@ what works today.
   virtual interface filtering, flapping detection, history.
 - **Connectivity diagnostics** — ICMP ping (with TCP fallback), DNS resolution
   timing, HTTP(S) checks, route/gateway inspection.
+- **Interactive diagnostics** — ping, traceroute/tracepath, DNS lookup, whois,
+  TCP port scanner (explicit authorization required), IP/geo lookup, speed
+  test, SSL/TLS checker and HTTP headers from the desktop app, with background
+  execution and copyable results.
+- **Wi-Fi analysis** — wireless link status (SSID, BSSID, channel, frequency,
+  signal, security, rate) and nearby network scans via `iw`, with an `nmcli`
+  fallback; availability depends on hardware and permissions.
+- **Security monitor** — classifies open sockets (listening, inbound,
+  outbound, local) and raises heuristic observations with explicit reasons;
+  never presents suspicions as confirmed threats.
+- **Historical statistics** — minute/hour/day buckets of interface traffic and
+  probe results, per-interface and per-destination (IP/host/URL) breakdowns,
+  peaks, event counts and CSV/JSON export from the app and `sentinel stats`.
+  Historical per-application and transport-protocol traffic is not persisted;
+  the live Connections, Security, Packets and Protocols pages cover it.
 - **LAN discovery** — ARP scanning with graceful fallbacks (`ip neigh`,
   `/proc/net/arp`), device appeared/disappeared events, Wake-on-LAN.
 - **Event log** — discrete events with start/end, severity, labels,
@@ -55,6 +71,9 @@ modules/
   platform/   operating system access
   netdev/     interface traffic
   probe/      connectivity diagnostics
+  diagnostics/ interactive network diagnostic tools
+  security/   socket classification and explicit security observations
+  stats/      historical statistics and CSV/JSON export
   devices/    LAN discovery
   store/      SQLite persistence
   alerts/     rules and notifiers
@@ -96,9 +115,31 @@ make build
 The native GUI is **Network Inspector**, a separate optional binary
 (`dist/dsrnet-sentinel-app`), built with CGO against GTK 4; the `sentinel`
 and `sentineld` binaries stay `CGO_ENABLED=0`. Run it with `sentinel gui` or
-launch the binary directly. Its eight tabs (Dashboard, Network, Traffic,
-Diagnostics, Wi-Fi, Security, Statistics, Configuration & About) are tracked
-in `DEVELOPMENT_PROGRESS.md`.
+launch the binary directly. Its sidebar is grouped into Monitoring (Overview,
+Network, Connections, Devices, Processes, Routes, ARP / NDP cache, Statistics),
+Traffic (Traffic, Packets, Protocols, PCAP), Analysis (Events, Security,
+Diagnostics, Wi-Fi) and Application (Settings, About). It includes expandable
+traffic and latency charts, grouped IP address cards with one-click copying,
+device cards with a copy button and the model each device advertises via
+UPnP/mDNS (vendor appears when `resolve_vendors` is enabled), live packet
+capture and analysis
+(`AF_PACKET` socket; needs root or `CAP_NET_RAW`), per-protocol statistics,
+classic PCAP file management, and interactive diagnostics (ping,
+traceroute/tracepath, DNS, whois, port scanner, IP lookup, speed test, TLS and
+HTTP headers) with copyable results, IP lookup honouring `privacy.geo`, a
+Wi-Fi page with current links and background network scanning, and a Security
+page with socket classification and explicit observations. The Statistics page
+shows minute/hour/day history with a traffic chart, per-interface and
+per-destination breakdowns, peaks, an explicit note on the limits of persisted
+data and CSV/JSON export. A single Settings page combines refresh, language
+and 41 theme choices (Automatic plus 40 palettes with a primary-colour dot,
+including OLED, Matrix, Summer, Winter, Pinky, Cyberpunk, Dracula, Nord and
+Tokyo Night), with short press feedback and crossfade page transitions. The
+About page shows the developer's GitHub profile photo and icon links with the
+network name. The interface speaks Spanish and English, and preferences are saved in
+`gui.json` next to `config.toml`. Snapshots load off the GTK thread in the
+background so the interface stays responsive when switching panels; a usage
+cache and a timestamp index keep periodic refreshes fast. Progress is tracked in `DEVELOPMENT_PROGRESS.md`.
 
 Linux is the target platform. Windows binaries are built to keep the code
 portable.

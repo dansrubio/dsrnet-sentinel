@@ -43,6 +43,13 @@ the daemon resolves each new IP to a host name; with
 `privacy.resolve_vendors` it keeps the vendor string reported by `arp-scan`.
 Both are off by default.
 
+Independently of those switches, the daemon asks each scanned IP for the model
+it advertises on the LAN: it queries SSDP/UPnP descriptions and, on Linux, mDNS
+services through `avahi-browse` when that tool is installed. The answer is kept
+in the `model` label of `device_present` (cached by MAC and refreshed every few
+scans); devices that advertise nothing simply omit it. The GUI shows it as
+“Model” on the Devices page.
+
 ## Appearances, disappearances and `alerts`
 
 Consecutive scans are compared by MAC address. A device that was not in the

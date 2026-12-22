@@ -10,7 +10,8 @@ import (
 )
 
 // Provider holds the platform dependencies of the daemon. NetCounters and
-// Paths are required; ICMP, DNS, HTTP, ARP, Notifier and ServiceMgr are optional.
+// Paths are required; ICMP, DNS, HTTP, Tracer, ARP, DeviceInfo, Wifi, Notifier
+// and ServiceMgr are optional.
 //
 // Detect, defined once per operating system, is the way to build one.
 type Provider struct {
@@ -18,7 +19,10 @@ type Provider struct {
 	ICMP        ICMPSender
 	DNS         DNSResolver
 	HTTP        HTTPProber
+	Tracer      Tracer
 	ARP         ARPScanner
+	DeviceInfo  DeviceInfoDiscoverer
+	Wifi        WifiInspector
 	Notifier    Notifier
 	ServiceMgr  ServiceMgr
 	Paths       Paths

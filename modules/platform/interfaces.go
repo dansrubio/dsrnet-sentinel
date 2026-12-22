@@ -23,6 +23,10 @@ var (
 	ErrNotImplemented = errors.New("not implemented")
 	// ErrNotSupported marks a feature the host system does not offer.
 	ErrNotSupported = errors.New("not supported")
+	// ErrWifiPermission means scanning needs CAP_NET_ADMIN or NetworkManager rights.
+	ErrWifiPermission = errors.New("wifi: permission denied")
+	// ErrWifiDown means the wireless interface is not up.
+	ErrWifiDown = errors.New("wifi: interface is down")
 )
 
 // Traffic counters.
@@ -54,11 +58,37 @@ type HTTPProber interface {
 	Probe(ctx context.Context, url string) (domain.HTTPResult, error)
 }
 
+// Trace.
+
+// Tracer follows the network route to a host, up to maxHops hops.
+type Tracer interface {
+	Trace(ctx context.Context, host string, maxHops int) (domain.TraceResult, error)
+}
+
 // LAN discovery.
 
 // ARPScanner lists the devices reachable through an interface.
 type ARPScanner interface {
 	Scan(ctx context.Context, iface string) ([]domain.Device, error)
+}
+
+// DeviceInfo is descriptive metadata a LAN device advertises about itself.
+type DeviceInfo struct {
+	Model string
+}
+
+// Wi-Fi.
+
+// WifiInspector reads wireless interfaces and scans nearby networks.
+type WifiInspector interface {
+	Interfaces(ctx context.Context) ([]domain.WifiInterface, error)
+	Scan(ctx context.Context, iface string) ([]domain.WifiNetwork, error)
+}
+
+// DeviceInfoDiscoverer looks up metadata advertised by LAN devices.
+// Discover returns a map keyed by device IP; unknown devices are omitted.
+type DeviceInfoDiscoverer interface {
+	Discover(ctx context.Context, ips []string) (map[string]DeviceInfo, error)
 }
 
 // Notifications.
