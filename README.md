@@ -16,13 +16,18 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phases 0–9 complete (engine, native GUI, traffic analysis, diagnostics,
+**Phases 0–10 complete (engine, native GUI, traffic analysis, diagnostics,
 Wi-Fi, security, statistics, optimisation and stability, interactivity and
-user experience, themes and customisation).** The daemon, CLI and desktop
-application work with real data; Phase 9 added five brightness-ordered theme
-bases with automatic system mode, 17 accent palettes, extra interface options,
-process charts by RAM/CPU/network/disk with hover highlighting, repaired About
-cards with Instagram, and an avatar easter egg unlocking pop-culture themes.
+user experience, themes and customisation, illustrated themes and About
+polish).** The daemon, CLI and desktop application work with real data.
+Phase 9 added five brightness-ordered theme bases with automatic system mode,
+17 accent palettes, extra interface options, process charts by
+RAM/CPU/network/disk with hover highlighting, About cards with Instagram and
+the avatar easter egg. Phase 10 repaired the About link and social buttons
+(`GtkLinkButton` styling), gave the 13 pop-culture extra themes embedded
+royalty-free wallpapers with transparency gradients and Cairo motifs, retired
+Terminal, added Dark Souls, Metal Gear, Call of Duty and Assassin's Creed, and
+made colours across themes more solid and vibrant.
 
 ## What it does
 
@@ -155,9 +160,14 @@ process sorting, one-click copy chips, a header pause/resume control and a
 clear-buffer action. Protocols add a traffic donut chart with a side legend.
 The About page shows a clipped rounded GitHub profile photo, homogeneous
 GitHub, Telegram and Instagram cards, biography and feature cards; tapping the
-developer's photo ten times spins it once and unlocks ten pop-culture themes
-(Matrix, Terminal, Evangelion, Berserk, Naruto, One Piece, Cyberpunk,
-Vaporwave, Dragon Ball and Zelda) with minimalist Cairo-drawn motif banners. The interface speaks Spanish and English, and preferences are saved in
+developer's photo ten times spins it once and unlocks 13 illustrated
+pop-culture themes (Matrix, Evangelion, Berserk, Naruto, One Piece, Cyberpunk,
+Vaporwave, Dragon Ball, Zelda, Dark Souls, Metal Gear, Call of Duty and
+Assassin's Creed). Each extra theme paints its bundled royalty-free wallpaper
+behind translucent surfaces plus transparency gradients and procedural Cairo
+motifs, both full-window and as an About banner; sources and licences are in
+[asset credits](modules/app/assets/CREDITS.md). The interface speaks Spanish
+and English, and preferences are saved in
 `gui.json` next to `config.toml`. Snapshots and live host reads (sockets,
 processes, routes, neighbours and Wi-Fi interfaces) run off the GTK thread and
 in parallel with the store load so the interface stays responsive when switching
@@ -180,6 +190,7 @@ portable.
 - [Terminal UI](docs/TUI.md)
 - [LAN discovery](docs/LAN.md)
 - [Privacy](docs/PRIVACY.md)
+- [Theme wallpaper credits](modules/app/assets/CREDITS.md)
 
 ## License
 

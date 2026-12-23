@@ -249,6 +249,7 @@ type app struct {
 	avatarAnimStart time.Time
 	aboutUnlock     *gtkui.Label
 	motif           *gtkui.Motif
+	backdrop        *gtkui.Backdrop
 	extrasCard      *gtkui.Box
 }
 
@@ -417,9 +418,10 @@ func (a *app) buildContent() {
 	a.pcapSummary, a.pcapEntry, a.pcapStatus = nil, nil, nil
 	a.captureIfaceNames = nil
 	a.avatarView, a.avatarBtn = nil, nil
-	a.aboutUnlock, a.motif, a.extrasCard = nil, nil, nil
+	a.aboutUnlock, a.motif, a.backdrop, a.extrasCard = nil, nil, nil, nil
 	a.avatarAnimating = false
 
+	a.backdrop = gtkui.NewBackdrop()
 	a.stack = gtkui.NewStack()
 	a.stack.SetCrossfade(140)
 	a.stack.SetHExpand(true)
@@ -448,9 +450,16 @@ func (a *app) buildContent() {
 	side.SetChild(nav)
 	side.SetSizeRequest(220, -1)
 	mainBox := gtkui.NewBox(false, 0)
+	mainBox.SetHExpand(true)
+	mainBox.SetVExpand(true)
 	mainBox.Append(side)
 	mainBox.Append(a.stack)
-	a.win.SetChild(mainBox)
+	overlay := gtkui.NewOverlay()
+	overlay.SetChild(a.backdrop)
+	overlay.AddOverlay(mainBox)
+	a.win.SetChild(overlay)
+	a.styleMotif()
+	a.styleBackdrop()
 	a.updatePacketViews()
 	a.showPage(a.current)
 }
@@ -544,6 +553,7 @@ func (a *app) applyTheme() {
 		a.avatarView.SetColors(a.theme.Colors["bg"], a.theme.Colors["accent"], a.theme.Colors["text"])
 	}
 	a.styleMotif()
+	a.styleBackdrop()
 	if a.extrasCard != nil {
 		a.extrasCard.SetVisible(a.prefs.ExtrasUnlocked)
 	}
@@ -566,7 +576,7 @@ func (a *app) applyWindowOptions() {
 	}
 }
 
-// styleMotif shows the minimalist motif banner only for extra themes.
+// styleMotif shows the illustrated motif banner only for extra themes.
 func (a *app) styleMotif() {
 	if a.motif == nil {
 		return
@@ -574,10 +584,36 @@ func (a *app) styleMotif() {
 	if a.theme.Extra && a.theme.Motif != "" {
 		a.motif.SetMotif(a.theme.Motif, a.theme.Colors["accent"],
 			a.theme.Colors["text"], a.theme.Colors["surface"], a.theme.Colors["bg"])
+		a.motif.SetImage(backgroundImage(a.theme.Background))
 		a.motif.SetVisible(true)
 		return
 	}
 	a.motif.SetVisible(false)
+}
+
+// styleBackdrop paints the full-window illustrated wallpaper behind the
+// translucent surfaces of extra themes and clears it for regular themes.
+func (a *app) styleBackdrop() {
+	extra := a.theme.Extra && a.theme.Motif != ""
+	if a.win != nil {
+		if extra {
+			a.win.AddCSSClass("extra-theme")
+		} else {
+			a.win.RemoveCSSClass("extra-theme")
+		}
+	}
+	if a.backdrop == nil {
+		return
+	}
+	if extra {
+		a.backdrop.SetBackdrop(a.theme.Motif, a.theme.Colors["accent"],
+			a.theme.Colors["text"], a.theme.Colors["surface"], a.theme.Colors["bg"])
+		a.backdrop.SetImage(backgroundImage(a.theme.Background))
+		a.backdrop.SetVisible(true)
+		return
+	}
+	a.backdrop.SetImage(nil)
+	a.backdrop.SetVisible(false)
 }
 
 // updatePauseButton refreshes the pause/resume label, icon and tooltip.

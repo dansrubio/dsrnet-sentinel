@@ -17,14 +17,19 @@ sino el motor.
 
 ## Estado
 
-**Fases 0–9 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
+**Fases 0–10 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
 Wi-Fi, seguridad, estadísticas, optimización y estabilidad, interactividad y
-experiencia de usuario, temas y personalización).** El demonio, el CLI y la
-aplicación de escritorio funcionan con datos reales; la fase 9 añadió cinco
-bases ordenadas por luminosidad con modo automático del sistema, 17 paletas de
-acento, más opciones de interfaz, gráfica de procesos por RAM/CPU/red/disco con
-resaltado enlazado, tarjetas de Acerca de corregidas con Instagram y un easter
-egg en el avatar que desbloquea temas de cultura popular.
+experiencia de usuario, temas y personalización, temas ilustrados y pulido de
+Acerca de).** El demonio, el CLI y la aplicación de escritorio funcionan con
+datos reales. La fase 9 añadió cinco bases ordenadas por luminosidad con modo
+automático del sistema, 17 paletas de acento, más opciones de interfaz,
+gráfica de procesos por RAM/CPU/red/disco con resaltado enlazado, tarjetas de
+Acerca de con Instagram y el easter egg del avatar. La fase 10 corrigió los
+botones de enlace y las tarjetas sociales de Acerca de (estilo de
+`GtkLinkButton`), añadió fondos ilustrados libres de derechos con degradados
+de transparencia y motivos Cairo a los 13 temas extra de cultura popular,
+retiró Terminal, sumó Dark Souls, Metal Gear, Call of Duty y Assassin's Creed,
+y dio colores más sólidos y vivos en todos los temas.
 
 ## Qué hace
 
@@ -170,9 +175,14 @@ Protocolos añade una gráfica circular de tráfico con leyenda lateral. La
 página Acerca de muestra la foto de perfil de GitHub recortada en un marco
 redondeado, tarjetas homogéneas de GitHub, Telegram e Instagram, biografía y
 tarjetas de funciones; pulsar diez veces la foto del desarrollador la hace
-girar una vuelta y desbloquea diez temas de cultura popular (Matrix, Terminal,
-Evangelion, Berserk, Naruto, One Piece, Cyberpunk, Vaporwave, Dragon Ball y
-Zelda) con bandas minimalistas dibujadas con Cairo. La interfaz está en español e inglés y las preferencias se
+girar una vuelta y desbloquea 13 temas ilustrados de cultura popular (Matrix,
+Evangelion, Berserk, Naruto, One Piece, Cyberpunk, Vaporwave, Dragon Ball,
+Zelda, Dark Souls, Metal Gear, Call of Duty y Assassin's Creed). Cada tema
+extra pinta su fondo ilustrado libre de derechos tras superficies
+translúcidas, con degradados de transparencia y motivos procedurales Cairo,
+tanto a ventana completa como en la banda de Acerca de; las fuentes y
+licencias están en [créditos de recursos](modules/app/assets/CREDITS.md). La
+interfaz está en español e inglés y las preferencias se
 guardan en `gui.json` junto a `config.toml`. Los snapshots y las lecturas vivas
 del host (sockets, procesos, rutas, vecinos e interfaces Wi-Fi) se ejecutan
 fuera del hilo GTK y en paralelo con la carga del almacén para que la interfaz
@@ -197,6 +207,7 @@ mantener el código portable.
 - [Interfaz de terminal](docs/TUI.md)
 - [Descubrimiento en la LAN](docs/LAN.md)
 - [Privacidad](docs/PRIVACY.md)
+- [Créditos de fondos de temas](modules/app/assets/CREDITS.md)
 
 ## Licencia
 

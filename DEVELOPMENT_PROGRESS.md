@@ -4,10 +4,10 @@
 > funcionalidad se comienza, se modifica, se completa o se bloquea. Ninguna
 > herramienta se marca como completada sin implementación real probada.
 
-- **Última actualización:** 2026-12-22
-- **Fase actual:** Fase 9 — Temas, personalización y experiencia (completada); fases 0–9 completadas
-- **Última tarea completada:** Fase 9 (temas ampliados con modo automático y bases ordenadas, 17 paletas, más opciones de interfaz, gráfica de procesos RAM/CPU/red/disco con resaltado enlazado, Acerca de corregido con Instagram y easter egg de temas extras con motif minimalista); antes: Fase 8, rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
-- **Herramienta en desarrollo:** Ninguna (todas las fases 0–9 completadas)
+- **Última actualización:** 2026-12-23
+- **Fase actual:** Fase 10 — Temas ilustrados y pulido de Acerca de (completada); fases 0–10 completadas
+- **Última tarea completada:** Fase 10 (botones y tarjetas de enlace de Acerca de corregidos para `GtkLinkButton`, 13 temas extra con fondos ilustrados libres de derechos, degradados de transparencia y motivos Cairo a ventana completa y en la banda, Terminal retirado, nuevos temas Dark Souls/Metal Gear/Call of Duty/Assassin's Creed y colores más sólidos y vivos); antes: Fase 9, Fase 8, rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Herramienta en desarrollo:** Ninguna (todas las fases 0–10 completadas)
 - **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
 ---
@@ -67,9 +67,10 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
 - **modules/app**: aplicación de escritorio nativa (módulo Go anidado separado).
   - `gtkui/`: binding GTK 4 mínimo escrito a mano (cgo), solo los widgets que
     se usan (incluye transición `GtkStack`, `Avatar` redondeado con recorte y
-    giro, `Motif` minimalista para temas extra, `FrameAdd`, detección del
-    esquema de color del sistema y `GtkLinkButton` con hijo). Se descartó
-    gotk4: su primer build tardaba >35 min.
+    giro, `Motif` y `Backdrop` con imagen embebida, degradados y motivos para
+    temas extra, `Overlay`, `FrameAdd`, detección del esquema de color del
+    sistema y `GtkLinkButton` con hijo). Se descartó gotk4: su primer build
+    tardaba >35 min.
   - `main.go`: abre config + store de solo lectura (igual que el CLI).
   - `window.go`: ventana, sidebar/pestañas, refresco central en segundo plano,
     avatar de GitHub, transición entre páginas, CSS y aplicación de temas.
@@ -80,7 +81,8 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
   - `process_chart.go`: agregación pura de procesos por RAM, CPU, red o disco para la gráfica circular (top 8 + «Otros» y porcentajes).
   - `process_usage.go`: cálculo de CPU % por diferencias entre muestras y mezcla de bytes de red por PID.
   - `easter.go`: contador y giro suavizado del easter egg del avatar.
-  - `extra_themes.go`: catálogo de diez temas de cultura popular con su motif y paleta completa.
+  - `extra_themes.go`: catálogo de 13 temas de cultura popular con su fondo ilustrado, motivo y paleta completa.
+  - `assets.go` y `assets/backgrounds/`: fondos JPEG 1280×800 embebidos con `go:embed` y créditos en `assets/CREDITS.md`.
   - `interact.go`: filtrado de listas por términos, ordenación de procesos y agregación de protocolos para su gráfica circular.
   - `ui_helpers.go`: buscador reutilizable, barra de herramientas y chip de copia.
   - `settings.go`: páginas Configuración (apariencia con bases ordenadas y modo automático, 17 paletas, temas extra, opciones de interfaz, actualización, idioma y origen de datos) y Acerca de (avatar recortado, tarjetas de GitHub/Telegram/Instagram, biografía, funciones, easter egg y banda motif).
@@ -246,9 +248,9 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Herramienta | Estado | Descripción |
 |---|---|---|
 | About the Project | [x] | Descripción exacta pedida, versión real de build, estado de fases y enlace al repositorio con icono y nombre visible |
-| Developer (GitHub/Telegram/Instagram) | [x] | Foto de perfil de GitHub recortada en marco redondeado, tarjetas homogéneas con icono, nombre y usuario; Instagram añadido; easter egg de 10 pulsaciones con giro y desbloqueo de temas extras |
+| Developer (GitHub/Telegram/Instagram) | [x] | Foto de perfil de GitHub recortada en marco redondeado, tarjetas homogéneas con icono, nombre y usuario; botones de enlace corregidos con selectores `link.social-link`; Instagram añadido; easter egg de 10 pulsaciones con giro y desbloqueo de temas extras ilustrados |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [x] | Página única: apariencia primero (automático + Claro/Sepia/Gris/Oscuro/OLED, 17 paletas con círculos reales, resaltado de selección, temas extra al desbloquear), opciones (interfaz compacta, reducir animaciones, relleno de gráficas, iniciar en pausa), actualización e intervalo (1/2/5/10/30 s, pausa), idioma ES/EN, origen de datos y restablecimiento; sin elementos pendientes |
+| Configuration | [x] | Página única: apariencia primero (automático + Claro/Sepia/Gris/Oscuro/OLED, 17 paletas más sólidas y vivas con círculos reales, resaltado de selección, 13 temas extra ilustrados al desbloquear con fondos embebidos y superficies translúcidas), opciones (interfaz compacta, reducir animaciones, relleno de gráficas, iniciar en pausa), actualización e intervalo (1/2/5/10/30 s, pausa), idioma ES/EN, origen de datos y restablecimiento; sin elementos pendientes |
 
 ### Sistema de actualización en tiempo real
 
@@ -1018,9 +1020,44 @@ Pasos completados:
    test headers build`, `go test -race` de la app, `make app` y compilaciones
    cruzadas Windows amd64/Linux arm64.
 
+### Fase 10 — Temas ilustrados y pulido de Acerca de (2026-12-23)
+
+1. **Botones de enlace de Acerca de corregidos:** `GtkLinkButton` tiene nodo
+   CSS `link`, no `button`; se sustituyeron los selectores `button.social-link`
+   por `.social-link` / `link.social-link` con estados hover y active, texto
+   sin subrayado y tarjetas sociales homogéneas con más relleno. El enlace del
+   repositorio queda compacto y alineado a la izquierda.
+2. **Fondos ilustrados para temas extra:** cada tema desbloqueable incluye un
+   JPEG 1280×800 embebido con `go:embed` (`modules/app/assets/backgrounds/`),
+   todos CC0 o de dominio público procedentes de Wikimedia Commons, con
+   autores, licencias y enlaces en `modules/app/assets/CREDITS.md`. El nuevo
+   `Backdrop` pinta la imagen a ventana completa con velo degradado, brillo
+   del acento y emblema procedural; `.extra-theme` vuelve translúcidas la
+   barra lateral, la cabecera, las tarjetas y los controles para que el fondo
+   se vea sin perder legibilidad. El `Motif` de Acerca de pinta también la
+   imagen con degradado y motivo.
+3. **Catálogo actualizado:** se retiró Terminal y se añadieron Dark Souls,
+   Metal Gear, Call of Duty y Assassin's Creed (13 temas en total), cada uno
+   con paleta completa, motivo propio, fondo asignado y etiquetas ES/EN.
+4. **Colores más sólidos y vivos:** bases y 17 paletas con bordes y superficies
+   más definidos y acentos más saturados; títulos de página, tarjetas y
+   secciones usan el color de acento, las tarjetas llevan borde superior de
+   acento y las insignias mezclan acento; se mantienen el modo automático, las
+   cinco bases ordenadas y OLED en negro puro.
+5. **Archivos:** `modules/app/style.go`, `extra_themes.go`, `assets.go`
+   (nuevo), `assets/backgrounds/*.jpg` (nuevos), `assets/CREDITS.md` (nuevo),
+   `settings.go`, `window.go`, `i18n.go`, `gtkui/gtkui.go`, `style_test.go`,
+   `README.md`, `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+6. **Pruebas:** catálogo de 13 temas con identificadores y fondos únicos,
+   decodificación JPEG 1280×800 y rechazo de rutas inválidas, resolución de
+   `Background`, selectores de enlace `link.social-link`/`.social-link:hover`,
+   reglas CSS de transparencia `.extra-theme` y `alpha()`, paridad ES/EN y
+   preferencias; `make headers vet test build app`, `go vet`/`go test -race`
+   de la app, compilaciones cruzadas y `git diff --check`.
+
 ## 9. Estado actual del proyecto
 
-- **Fases 0–9 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
+- **Fases 0–10 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
   en `~/.local/bin`, servicio systemd --user activo, app de escritorio instalada
   y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
@@ -1098,11 +1135,13 @@ documentados en la sección 7 y explicados en la propia interfaz:
    `GtkCssProvider`; la apariencia combina una de las cinco bases ordenadas
    (Claro, Sepia, Gris, Oscuro y OLED) o el modo Automático del sistema con 17
    paletas de acento, cada una con variante clara y oscura; los círculos del
-   selector son widgets `ColorDot` dibujados con Cairo y los temas extra
-   desbloqueables usan paletas completas más un `Motif` minimalista. Los
-   identificadores antiguos de `gui.json` se migran al cargar (`auto` pasa a
-   `auto-blue`, `oled` a `oled-gray` y los 40 nombres anteriores a su base más
-   cercana). Las transiciones CSS y el fundido cruzado de 140 ms se mantienen
+   selector son widgets `ColorDot` dibujados con Cairo; los temas extra
+   desbloqueables usan paletas completas, fondos JPEG embebidos y motivos
+   tanto en `Backdrop` (detrás de superficies translúcidas) como en `Motif`.
+   Las bases y paletas usan colores más sólidos y vivos para dar protagonismo
+   al acento. Los identificadores antiguos de `gui.json` se migran al cargar
+   (`auto` pasa a `auto-blue`, `oled` a `oled-gray` y los 40 nombres
+   anteriores a su base más cercana). Las transiciones CSS y el fundido cruzado de 140 ms se mantienen
    sin reconstruir widgets y se desactivan con «Reducir animaciones».
 10. **Estados honestos sin bloques pendientes:** las páginas muestran datos
     reales o estados vacíos explicativos; los límites intencionales (histórico
@@ -1157,7 +1196,7 @@ documentados en la sección 7 y explicados en la propia interfaz:
 
 ## 14. Próximos pasos
 
-1. Todas las fases 0–7 están completadas; no quedan fases de desarrollo
+1. Todas las fases 0–10 están completadas; no quedan fases de desarrollo
    planificadas.
 2. Mantenimiento: corregir incidencias del uso real y mantener dependencias y
    documentación cuando cambie el comportamiento.

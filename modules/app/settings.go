@@ -364,14 +364,15 @@ func infoLine(box *gtkui.Box, label, value string) {
 	box.Append(row)
 }
 
-// socialButton builds a web link with an icon and a short visible name.
+// socialButton builds a compact web link with an icon and a short visible name.
 func socialButton(uri, icon, label string) *gtkui.LinkButton {
 	content := gtkui.NewBox(false, 8)
 	content.Append(gtkui.NewImageFromIconName(icon))
 	content.Append(newLabel(label, "social-name"))
 	link := gtkui.NewLinkButtonWithChild(uri, content)
 	link.AddCSSClass("social-link")
-	link.SetHExpand(true)
+	link.AddCSSClass("social-repo")
+	link.SetHAlignStart()
 	link.SetTooltipText(uri)
 	return link
 }
@@ -379,14 +380,19 @@ func socialButton(uri, icon, label string) *gtkui.LinkButton {
 // socialCard builds a homogeneous link card with an icon, network name and
 // handle so every social profile has the same height and readable layout.
 func socialCard(uri, icon, name, handle string) *gtkui.LinkButton {
-	content := gtkui.NewBox(true, 3)
+	content := gtkui.NewBox(true, 4)
+	content.SetHExpand(true)
 	top := gtkui.NewBox(false, 8)
+	top.SetHExpand(true)
 	top.Append(gtkui.NewImageFromIconName(icon))
-	top.Append(newLabel(name, "social-name"))
+	title := newLabel(name, "social-name")
+	title.SetHExpand(true)
+	top.Append(title)
 	content.Append(top)
 	content.Append(newLabel(handle, "social-handle"))
 	link := gtkui.NewLinkButtonWithChild(uri, content)
 	link.AddCSSClass("social-link")
+	link.AddCSSClass("social-card")
 	link.SetHExpand(true)
 	link.SetTooltipText(uri)
 	return link

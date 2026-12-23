@@ -4,6 +4,8 @@
 package main
 
 import (
+	"bytes"
+	"image/jpeg"
 	"regexp"
 	"strings"
 	"testing"
@@ -118,30 +120,52 @@ func TestThemeColorsComplete(t *testing.T) {
 }
 
 func TestExtraThemes(t *testing.T) {
-	if len(extraThemes) < 8 {
-		t.Fatalf("extraThemes = %d, want a broader catalog", len(extraThemes))
+	if len(extraThemes) != 13 {
+		t.Fatalf("extraThemes = %d, want 13 illustrated themes", len(extraThemes))
 	}
 	wantIDs := []string{
-		"extra-matrix", "extra-terminal", "extra-evangelion", "extra-berserk",
-		"extra-naruto", "extra-onepiece",
+		"extra-matrix", "extra-evangelion", "extra-berserk",
+		"extra-naruto", "extra-onepiece", "extra-cyberpunk",
+		"extra-vaporwave", "extra-dragonball", "extra-zelda",
+		"extra-darksouls", "extra-metalgear", "extra-callofduty",
+		"extra-assassinscreed",
 	}
 	seen := make(map[string]bool)
 	motifs := make(map[string]bool)
+	backgrounds := make(map[string]bool)
 	for _, ex := range extraThemes {
 		if ex.ID == "" || seen[ex.ID] {
 			t.Errorf("duplicate or empty extra id %q", ex.ID)
 		}
 		seen[ex.ID] = true
+		if ex.ID == "extra-terminal" {
+			t.Error("removed Terminal theme is still in the catalog")
+		}
 		if ex.Motif == "" || motifs[ex.Motif] {
 			t.Errorf("extra %q has empty or duplicate motif %q", ex.ID, ex.Motif)
 		}
 		motifs[ex.Motif] = true
-		if pair, ok := catalog[ex.NameKey]; !ok || pair[0] == "" || pair[1] == "" {
+		if _, ok := catalog[ex.NameKey]; !ok {
 			t.Errorf("missing label %q for extra %q", ex.NameKey, ex.ID)
+		}
+		if pair := catalog[ex.NameKey]; pair[0] == "" || pair[1] == "" {
+			t.Errorf("empty label %q for extra %q", ex.NameKey, ex.ID)
+		}
+		if ex.Background == "" || backgrounds[ex.Background] {
+			t.Errorf("extra %q has empty or duplicate background %q", ex.ID, ex.Background)
+		}
+		backgrounds[ex.Background] = true
+		data := backgroundImage(ex.Background)
+		if len(data) == 0 {
+			t.Errorf("extra %q background %q is not embedded", ex.ID, ex.Background)
+		} else if cfg, err := jpeg.DecodeConfig(bytes.NewReader(data)); err != nil {
+			t.Errorf("extra %q background %q is not a JPEG: %v", ex.ID, ex.Background, err)
+		} else if cfg.Width != 1280 || cfg.Height != 800 {
+			t.Errorf("extra %q background = %dx%d, want 1280x800", ex.ID, cfg.Width, cfg.Height)
 		}
 		spec := resolveThemeFor(ex.ID, false)
 		if !spec.Extra || spec.ID != ex.ID || spec.Base != "extra" || spec.Motif != ex.Motif ||
-			spec.Dark != ex.Dark {
+			spec.Background != ex.Background || spec.Dark != ex.Dark {
 			t.Errorf("extra %q resolves to %+v", ex.ID, spec)
 		}
 		if got := normalizeThemeID(ex.ID); got != ex.ID {
@@ -163,6 +187,22 @@ func TestExtraThemes(t *testing.T) {
 	}
 	if isExtraThemeID("extra-missing") {
 		t.Error("unknown extra id reported as extra")
+	}
+}
+
+// TestBackgroundImage checks that only valid embedded JPEG assets resolve and
+// malformed or traversal paths are rejected.
+func TestBackgroundImage(t *testing.T) {
+	for _, path := range []string{
+		"", "assets/backgrounds/missing.jpg", "assets/backgrounds/../x.jpg",
+		"assets/backgrounds/x.png", "other/matrix.jpg",
+	} {
+		if got := backgroundImage(path); got != nil {
+			t.Errorf("backgroundImage(%q) = %d bytes, want nil", path, len(got))
+		}
+	}
+	if data := backgroundImage("assets/backgrounds/matrix.jpg"); len(data) < 1000 {
+		t.Errorf("matrix background = %d bytes, want embedded JPEG", len(data))
 	}
 }
 
@@ -230,6 +270,8 @@ func TestStylesheetRules(t *testing.T) {
 		css := stylesheet(spec)
 		for _, rule := range []string{
 			"transition-property:", "transition-duration:", ":active", ".social-link",
+			".social-link:hover", ".social-link:active", "link.social-link",
+			"text-decoration-line: none", ".extra-theme", "alpha(",
 			".avatar", ".avatar-button", ".chart-card", ".metric-tile", ".selected",
 			".palette-option.selected", ".theme-choice.selected", ".process-row-highlight",
 			".legend-hover", ".unlock-badge", ".feature-row", ".compact .card",
@@ -238,6 +280,9 @@ func TestStylesheetRules(t *testing.T) {
 			if !strings.Contains(css, rule) {
 				t.Errorf("stylesheet(%q) missing %q", spec.ID, rule)
 			}
+		}
+		if strings.Contains(css, "button.social-link") {
+			t.Errorf("stylesheet(%q) targets button.social-link, but GtkLinkButton is a link node", spec.ID)
 		}
 		if strings.Contains(css, ".theme-dot") {
 			t.Errorf("stylesheet still contains the old CSS theme dots")

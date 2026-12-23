@@ -809,8 +809,8 @@ var catalog = map[string][2]string{
 	"settings.themeColor": {"Color", "Color"},
 	"settings.extras":     {"Temas extras desbloqueados", "Unlocked extra themes"},
 	"settings.extrasHint": {
-		"Selecciona un tema de cultura popular con su propio fondo minimalista.",
-		"Pick a pop-culture theme with its own minimalist wallpaper.",
+		"Selecciona un tema de cultura popular con fondo ilustrado, degradado y su propio motivo.",
+		"Pick a pop-culture theme with an illustrated wallpaper, gradient and motif.",
 	},
 	"settings.options":      {"Opciones de la interfaz", "Interface options"},
 	"settings.compact":      {"Interfaz compacta", "Compact interface"},
@@ -841,7 +841,6 @@ var catalog = map[string][2]string{
 	"palette.gray":          {"Gris", "Gray"},
 	"palette.brown":         {"Marrón", "Brown"},
 	"extra.matrix":          {"Matrix", "Matrix"},
-	"extra.terminal":        {"Terminal", "Terminal"},
 	"extra.evangelion":      {"Evangelion", "Evangelion"},
 	"extra.berserk":         {"Berserk", "Berserk"},
 	"extra.naruto":          {"Naruto", "Naruto"},
@@ -850,6 +849,10 @@ var catalog = map[string][2]string{
 	"extra.vaporwave":       {"Vaporwave", "Vaporwave"},
 	"extra.dragonball":      {"Dragon Ball", "Dragon Ball"},
 	"extra.zelda":           {"Zelda", "Zelda"},
+	"extra.darksouls":       {"Dark Souls", "Dark Souls"},
+	"extra.metalgear":       {"Metal Gear", "Metal Gear"},
+	"extra.callofduty":      {"Call of Duty", "Call of Duty"},
+	"extra.assassinscreed":  {"Assassin's Creed", "Assassin's Creed"},
 	"extra.tip":             {"Tema extra: %s", "Extra theme: %s"},
 
 	// Shared interactive controls.
@@ -878,8 +881,8 @@ var catalog = map[string][2]string{
 	"about.version":   {"Versión", "Version"},
 	"about.status":    {"Estado de desarrollo", "Development status"},
 	"about.statusText": {
-		"Fases 0–9 completadas — temas, personalización y experiencia",
-		"Phases 0–9 complete — themes, customisation and experience",
+		"Fases 0–10 completadas — temas ilustrados, personalización y experiencia",
+		"Phases 0–10 complete — illustrated themes, customisation and experience",
 	},
 	"about.platform":  {"Plataforma principal", "Main platform"},
 	"about.tech":      {"Tecnologías utilizadas", "Technologies"},

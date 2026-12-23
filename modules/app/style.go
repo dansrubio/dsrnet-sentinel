@@ -10,13 +10,14 @@ import "strings"
 // it uses the dark GTK preference, whether it is an unlockable extra theme, its
 // optional motif wallpaper and the colours referenced as @name in CSS.
 type themeSpec struct {
-	ID      string
-	Base    string
-	Palette string
-	Dark    bool
-	Extra   bool
-	Motif   string
-	Colors  map[string]string
+	ID         string
+	Base       string
+	Palette    string
+	Dark       bool
+	Extra      bool
+	Motif      string
+	Background string
+	Colors     map[string]string
 }
 
 var themeKeys = [...]string{
@@ -52,64 +53,64 @@ type basePalette struct {
 
 var basePalettes = map[string]basePalette{
 	"light": {false, map[string]string{
-		"bg":      "#f5f7fb",
+		"bg":      "#eef2f8",
 		"surface": "#ffffff",
-		"sidebar": "#eef2f8",
-		"border":  "#d9e0ea",
-		"text":    "#172031",
-		"muted":   "#5b6779",
-		"hover":   "#e5ebf4",
-		"good":    "#16805a",
-		"danger":  "#c62828",
-		"warn":    "#b45309",
+		"sidebar": "#e3e9f3",
+		"border":  "#b9c6da",
+		"text":    "#0f172a",
+		"muted":   "#4b5b73",
+		"hover":   "#d9e3f1",
+		"good":    "#0a8f5a",
+		"danger":  "#d11f2f",
+		"warn":    "#c25700",
 	}},
 	"sepia": {false, map[string]string{
-		"bg":      "#f6eedb",
-		"surface": "#fffaf0",
-		"sidebar": "#efe4cb",
-		"border":  "#d8c8a7",
-		"text":    "#3f3423",
-		"muted":   "#7a6a51",
-		"hover":   "#e9dcc0",
-		"good":    "#2f7d52",
-		"danger":  "#b23a2f",
-		"warn":    "#a15c12",
+		"bg":      "#f4e6c8",
+		"surface": "#fff8e8",
+		"sidebar": "#e9d7af",
+		"border":  "#c9b184",
+		"text":    "#352812",
+		"muted":   "#6b5838",
+		"hover":   "#e2cd9f",
+		"good":    "#1f8a50",
+		"danger":  "#c02828",
+		"warn":    "#b45309",
 	}},
 	"gray": {false, map[string]string{
-		"bg":      "#e6e7ea",
-		"surface": "#f7f8fa",
-		"sidebar": "#dadce1",
-		"border":  "#c3c7cf",
-		"text":    "#1f2329",
-		"muted":   "#5b626e",
-		"hover":   "#d6d9e0",
-		"good":    "#237a57",
-		"danger":  "#b83232",
-		"warn":    "#9a5b10",
+		"bg":      "#dfe3e9",
+		"surface": "#f7f9fc",
+		"sidebar": "#cfd5df",
+		"border":  "#aab3c0",
+		"text":    "#111827",
+		"muted":   "#4b5563",
+		"hover":   "#cbd2dd",
+		"good":    "#107a52",
+		"danger":  "#c62828",
+		"warn":    "#a65300",
 	}},
 	"dark": {true, map[string]string{
-		"bg":      "#0f141b",
-		"surface": "#181f2a",
-		"sidebar": "#131922",
-		"border":  "#2a3442",
-		"text":    "#e7ecf4",
-		"muted":   "#98a5b8",
-		"hover":   "#222c3a",
-		"good":    "#6fd39a",
-		"danger":  "#f28b82",
-		"warn":    "#f5b85c",
+		"bg":      "#0a1018",
+		"surface": "#131d2b",
+		"sidebar": "#0e1622",
+		"border":  "#31445c",
+		"text":    "#f0f5ff",
+		"muted":   "#a6b6cc",
+		"hover":   "#1e2d42",
+		"good":    "#5cf29b",
+		"danger":  "#ff6b6b",
+		"warn":    "#ffc24d",
 	}},
 	"oled": {true, map[string]string{
 		"bg":      "#000000",
 		"surface": "#000000",
 		"sidebar": "#000000",
-		"border":  "#202020",
-		"text":    "#f5f5f5",
-		"muted":   "#9a9a9a",
-		"hover":   "#161616",
-		"good":    "#6ee7a0",
-		"danger":  "#ff7b72",
-		"warn":    "#fbbf24",
+		"border":  "#2b2b2b",
+		"text":    "#ffffff",
+		"muted":   "#b3b3b3",
+		"hover":   "#1f1f1f",
+		"good":    "#5cff9e",
+		"danger":  "#ff6b6b",
+		"warn":    "#ffd23f",
 	}},
 }
 
@@ -130,72 +131,72 @@ type paletteSpec struct {
 
 var palettes = map[string]paletteSpec{
 	"blue": {
-		light: colorPair{"#2563eb", "#ffffff"}, dark: colorPair{"#6aa2ff", "#08101f"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#1d4ed8", "#ffffff"}, dark: colorPair{"#5aa2ff", "#061024"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"teal": {
-		light: colorPair{"#0f766e", "#ffffff"}, dark: colorPair{"#2dd4bf", "#03201c"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#0b8a80", "#ffffff"}, dark: colorPair{"#14e6cc", "#032420"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"cyan": {
-		light: colorPair{"#0e7490", "#ffffff"}, dark: colorPair{"#22d3ee", "#06222b"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#0891b2", "#ffffff"}, dark: colorPair{"#22e3ff", "#04222b"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"green": {
-		light: colorPair{"#15803d", "#ffffff"}, dark: colorPair{"#4ade80", "#052e16"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#128a3f", "#ffffff"}, dark: colorPair{"#39ff88", "#032b12"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"lime": {
-		light: colorPair{"#4d7c0f", "#ffffff"}, dark: colorPair{"#a3e635", "#1a2604"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#3f7d0a", "#ffffff"}, dark: colorPair{"#b6ff3b", "#162604"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"yellow": {
-		light: colorPair{"#a16207", "#ffffff"}, dark: colorPair{"#facc15", "#231a00"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#b45309", "#ffffff"}, dark: colorPair{"#ffe100", "#241a00"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"orange": {
-		light: colorPair{"#c2410c", "#ffffff"}, dark: colorPair{"#fb923c", "#331006"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#d14900", "#ffffff"}, dark: colorPair{"#ff9a3d", "#2e1002"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"coral": {
-		light: colorPair{"#be4b49", "#ffffff"}, dark: colorPair{"#ff8a80", "#2d0b0a"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#d14343", "#ffffff"}, dark: colorPair{"#ff8a80", "#2d0b0a"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"red": {
-		light: colorPair{"#dc2626", "#ffffff"}, dark: colorPair{"#f87171", "#360909"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#e11d2e", "#ffffff"}, dark: colorPair{"#ff5c5c", "#380909"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"rose": {
-		light: colorPair{"#be123c", "#ffffff"}, dark: colorPair{"#fb7185", "#340a16"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#e11d48", "#ffffff"}, dark: colorPair{"#ff5c8a", "#380a1b"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"pink": {
-		light: colorPair{"#db2777", "#ffffff"}, dark: colorPair{"#f472b6", "#3b0a24"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#e0218a", "#ffffff"}, dark: colorPair{"#ff6ec7", "#3b0826"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"magenta": {
-		light: colorPair{"#a21caf", "#ffffff"}, dark: colorPair{"#e879f9", "#2f0738"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#b51cc9", "#ffffff"}, dark: colorPair{"#f06bff", "#30073a"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"purple": {
-		light: colorPair{"#7c3aed", "#ffffff"}, dark: colorPair{"#a78bfa", "#1b1236"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#7c3aed", "#ffffff"}, dark: colorPair{"#b18cff", "#1b1236"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"violet": {
-		light: colorPair{"#6d28d9", "#ffffff"}, dark: colorPair{"#c4b5fd", "#1e163f"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#6d28d9", "#ffffff"}, dark: colorPair{"#c4a1ff", "#1e163f"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"indigo": {
-		light: colorPair{"#4338ca", "#ffffff"}, dark: colorPair{"#818cf8", "#11143f"},
-		txLight: "#d97706", txDark: "#f5a524",
+		light: colorPair{"#4338ca", "#ffffff"}, dark: colorPair{"#8b9cff", "#11143f"},
+		txLight: "#d97706", txDark: "#ffb84d",
 	},
 	"gray": {
 		light: colorPair{"#475569", "#ffffff"}, dark: colorPair{"#cbd5e1", "#111827"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 	"brown": {
-		light: colorPair{"#7c4a21", "#ffffff"}, dark: colorPair{"#c8956a", "#2b1808"},
-		txLight: "#0e7490", txDark: "#38bdf8",
+		light: colorPair{"#8a4b16", "#ffffff"}, dark: colorPair{"#d89a66", "#2b1808"},
+		txLight: "#0e7490", txDark: "#38d9ff",
 	},
 }
 
@@ -293,12 +294,13 @@ func resolveThemeFor(id string, systemDark bool) themeSpec {
 	id = normalizeThemeID(id)
 	if ex, ok := extraThemeByID(id); ok {
 		return themeSpec{
-			ID:     id,
-			Base:   "extra",
-			Dark:   ex.Dark,
-			Extra:  true,
-			Motif:  ex.Motif,
-			Colors: cloneColors(ex.Colors),
+			ID:         id,
+			Base:       "extra",
+			Dark:       ex.Dark,
+			Extra:      true,
+			Motif:      ex.Motif,
+			Background: ex.Background,
+			Colors:     cloneColors(ex.Colors),
 		}
 	}
 	base, palette, ok := splitThemeID(id)
@@ -383,19 +385,20 @@ const cssRules = `
 window { background: @bg; color: @text; }
 headerbar { background: @surface; color: @text; border-bottom: 1px solid @border; box-shadow: none; padding: 6px 10px; }
 .sidebar { background: @sidebar; border-right: 1px solid @border; padding: 10px 8px; }
-.nav-group { color: @muted; font-size: 75%; font-weight: bold; letter-spacing: 1px; margin: 14px 10px 4px 10px; }
-.nav-item { background: transparent; color: @text; border: none; box-shadow: none; border-radius: 9px; padding: 8px 10px; }
-.nav-item:hover { background: @hover; }
+.nav-group { color: @accent; font-size: 75%; font-weight: bold; letter-spacing: 1.2px; margin: 14px 10px 4px 10px; }
+.nav-item { background: transparent; color: @text; border: none; box-shadow: none; border-radius: 9px; padding: 8px 10px; border-left: 3px solid transparent; }
+.nav-item:hover { background: @hover; border-left-color: @accent; }
 .nav-item:active { background: @accent; color: @on_accent; }
-.nav-item.selected, .nav-item.selected:hover { background: @accent; color: @on_accent; }
+.nav-item.selected, .nav-item.selected:hover { background: @accent; color: @on_accent; border-left-color: @on_accent; }
 .nav-item.page-title { font-size: 26px; font-weight: bold; letter-spacing: -0.3px; }
+.page-title { color: @accent; font-size: 26px; font-weight: bold; letter-spacing: -0.3px; }
 .title-big { font-size: 26px; font-weight: bold; }
-.section-title { font-size: 16px; font-weight: bold; margin-top: 10px; }
-.card { background: @surface; border: 1px solid @border; border-radius: 14px; padding: 18px; }
+.section-title { color: @accent; font-size: 16px; font-weight: bold; margin-top: 10px; }
+.card { background: @surface; border: 1px solid @border; border-top: 2px solid @accent; border-radius: 14px; padding: 18px; }
 .chart-card { padding: 20px; }
-.error-card { border-color: @danger; }
+.error-card { border-color: @danger; border-top-color: @danger; }
 .stat-card { padding: 14px 16px; }
-.toolbar { padding: 8px 10px; background: @surface; border: 1px solid @border; border-radius: 12px; }
+.toolbar { padding: 8px 10px; background: @surface; border: 1px solid @border; border-top: 2px solid @accent; border-radius: 12px; }
 .palette-option, .theme-choice { background: @surface; color: @text; border: 1px solid @border; border-radius: 10px; padding: 7px 12px; box-shadow: none; }
 .palette-option:hover, .theme-choice:hover { background: @hover; }
 .palette-option.selected, .palette-option.selected:hover,
@@ -407,10 +410,16 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .avatar-button { border: none; padding: 0; background: transparent; box-shadow: none; }
 .avatar-button:hover, .avatar-button:active { background: transparent; }
 .social-row { background: transparent; }
-button.social-link { background: @hover; color: @text; border: 1px solid @border; border-radius: 12px; padding: 11px 14px; box-shadow: none; }
+.social-link, link.social-link { background: @hover; color: @text; border: 1px solid @border; border-radius: 12px; padding: 11px 14px; box-shadow: none; text-decoration-line: none; }
+.social-card { padding: 10px 12px; }
+.social-repo { padding: 8px 14px; }
+.social-link:hover, link.social-link:hover { background: @accent; color: @on_accent; border-color: @accent; }
+.social-link:active, link.social-link:active { background: @accent; color: @on_accent; border-color: @on_accent; }
 .social-name { font-weight: bold; }
 .social-handle { font-size: 85%; color: @muted; }
-button.social-link:hover .social-handle, button.social-link:active .social-handle { color: @on_accent; }
+.social-link .social-name, .social-link .social-handle { text-decoration-line: none; }
+.social-link:hover .social-handle, .social-link:active .social-handle,
+link.social-link:hover .social-handle, link.social-link:active .social-handle { color: @on_accent; }
 .extra-banner { padding: 0; overflow: hidden; border-radius: 14px; }
 .unlock-badge { background: @accent; color: @on_accent; border-radius: 99px; padding: 3px 10px; font-size: 85%; font-weight: bold; }
 .feature-row { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 10px 12px; }
@@ -424,7 +433,7 @@ button.social-link:hover .social-handle, button.social-link:active .social-handl
   transition-duration: 0ms;
 }
 .stat-icon { color: @muted; }
-.card-title { font-size: 105%; font-weight: bold; }
+.card-title { color: @accent; font-size: 105%; font-weight: bold; }
 .result-text { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 12px; font-family: monospace; }
 .input-label { font-size: 85%; color: @muted; }
 .row-title { font-weight: bold; }
@@ -441,7 +450,7 @@ button.social-link:hover .social-handle, button.social-link:active .social-handl
 .rx { color: @rx; font-weight: bold; }
 .tx { color: @tx; font-weight: bold; }
 .accent { color: @accent; font-weight: bold; }
-.badge { background: @hover; color: @muted; border-radius: 99px; padding: 2px 10px; font-size: 85%; }
+.badge { background: alpha(@accent, 0.18); color: @accent; border-radius: 99px; padding: 2px 10px; font-size: 85%; }
 .sev-info { border-left: 4px solid @accent; }
 .sev-warning { border-left: 4px solid @warn; }
 .sev-error, .sev-critical { border-left: 4px solid @danger; }
@@ -453,14 +462,27 @@ button.copy-chip:hover { background: @accent; color: @on_accent; border-color: @
 button.copy-chip:active { background: @accent; color: @on_accent; }
 .linked button.selected:not(.nav-item), .linked button.selected:hover { background: @accent; color: @on_accent; border-color: @accent; }
 button.link { color: @accent; padding-left: 0; }
-button.social-link:hover { background: @accent; color: @on_accent; border-color: @accent; }
-button.social-link:active { background: @accent; color: @on_accent; }
 .avatar-placeholder { font-size: 230%; font-weight: bold; color: @muted; padding: 34px 42px; }
-button, .nav-item, .ip-chip, .copy-chip, button.social-link {
+button, .nav-item, .ip-chip, .copy-chip, .social-link {
   transition-property: background-color, color, border-color, box-shadow;
   transition-duration: 140ms;
   transition-timing-function: ease;
 }
+window.extra-theme { background: @bg; }
+.extra-theme headerbar { background: alpha(@surface, 0.82); border-bottom-color: alpha(@accent, 0.65); }
+.extra-theme .sidebar { background: alpha(@sidebar, 0.78); border-right-color: alpha(@accent, 0.50); }
+.extra-theme stack, .extra-theme scrolledwindow, .extra-theme viewport { background: transparent; }
+.extra-theme .card { background: alpha(@surface, 0.84); border-color: alpha(@border, 0.90); border-top-color: @accent; }
+.extra-theme .toolbar { background: alpha(@surface, 0.88); border-color: alpha(@border, 0.90); border-top-color: @accent; }
+.extra-theme .feature-row, .extra-theme .metric-tile, .extra-theme .ip-card,
+.extra-theme .result-text { background: alpha(@bg, 0.72); }
+.extra-theme .social-link, .extra-theme .palette-option, .extra-theme .theme-choice,
+.extra-theme .ip-chip { background: alpha(@surface, 0.82); }
+.extra-theme .social-link:hover, .extra-theme .social-link:active,
+.extra-theme .palette-option.selected, .extra-theme .theme-choice.selected,
+.extra-theme .ip-chip:hover { background: @accent; color: @on_accent; }
+.extra-theme .page-title, .extra-theme .card-title, .extra-theme .section-title,
+.extra-theme .nav-group { color: @accent; }
 `
 
 // stylesheet builds the CSS of the resolved theme.
