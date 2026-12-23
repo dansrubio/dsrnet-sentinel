@@ -245,6 +245,10 @@ var catalog = map[string][2]string{
 	},
 	"chart.trafficMeta": {"%d muestras · pico ↓ %s · pico ↑ %s", "%d samples · peak ↓ %s · peak ↑ %s"},
 	"chart.latencyMeta": {"%d muestras · máximo %s ms", "%d samples · max %s ms"},
+	"chart.hint": {
+		"Pasa el cursor por la gráfica para ver cada valor; haz clic para fijarlo.",
+		"Hover the chart to inspect each value; click to pin it.",
+	},
 
 	// Network and devices.
 	"network.interfaces": {"Interfaces de red", "Network interfaces"},
@@ -270,7 +274,7 @@ var catalog = map[string][2]string{
 	"connections.error":      {"No se pudieron leer las conexiones: %s", "Could not read connections: %s"},
 	"connections.noProcess":  {"proceso no visible", "process not visible"},
 	"processes.summary":      {"%d procesos visibles", "%d visible processes"},
-	"processes.truncated":    {"mostrando los primeros %d por memoria", "showing the first %d by memory"},
+	"processes.truncated":    {"mostrando los primeros %d", "showing the first %d"},
 	"processes.empty":        {"No se han encontrado procesos legibles.", "No readable processes were found."},
 	"processes.error":        {"No se pudieron leer los procesos: %s", "Could not read processes: %s"},
 	"processes.title":        {"%s · PID %d", "%s · PID %d"},
@@ -280,11 +284,15 @@ var catalog = map[string][2]string{
 	"processes.connsUnknown": {"conexiones no visibles", "connections not visible"},
 	"processes.chartTitle":   {"Memoria por proceso", "Memory by process"},
 	"processes.chartSub": {
-		"Los procesos que más memoria usan y su porcentaje del total.",
-		"Top memory users and their share of the total.",
+		"Los procesos que más memoria usan; pasa el cursor por la gráfica para ver su porcentaje.",
+		"Top memory users; hover the chart to see their share.",
 	},
 	"processes.other":      {"Otros", "Others"},
 	"processes.chartValue": {"%s · %s %%", "%s · %s %%"},
+	"processes.sort":       {"Ordenar por", "Sort by"},
+	"processes.sortMemory": {"Memoria", "Memory"},
+	"processes.sortCPU":    {"Tiempo de CPU", "CPU time"},
+	"processes.sortName":   {"Nombre", "Name"},
 	"routes.summary":       {"%d rutas · IPv4 %d · IPv6 %d", "%d routes · IPv4 %d · IPv6 %d"},
 	"routes.truncated":     {"mostrando las primeras %d", "showing the first %d"},
 	"routes.empty":         {"No se han encontrado rutas IPv4/IPv6.", "No IPv4/IPv6 routes were found."},
@@ -327,8 +335,8 @@ var catalog = map[string][2]string{
 	"usage.month":      {"Este mes", "This month"},
 	"usage.projection": {"Proyección a fin de mes", "End-of-month projection"},
 	"usage.note": {
-		"La proyección estima el consumo total del mes al ritmo actual. Las barras comparan cada periodo en la misma escala.",
-		"The projection estimates the month total at the current pace. Bars compare each period on the same scale.",
+		"La proyección estima el consumo total del mes al ritmo actual. Cada tarjeta muestra la descarga y la subida en números claros.",
+		"The projection estimates the month total at the current pace. Each card shows download and upload as clear numbers.",
 	},
 	"stats.usage":  {"Consumo de datos", "Data usage"},
 	"stats.events": {"Eventos", "Events"},
@@ -460,6 +468,8 @@ var catalog = map[string][2]string{
 		"La captura usa un socket AF_PACKET y necesita root o CAP_NET_RAW; sin ese permiso el resto de la aplicación funciona con normalidad.",
 		"Capture uses an AF_PACKET socket and needs root or CAP_NET_RAW; without that permission the rest of the application works normally.",
 	},
+	"packets.clear":     {"Vaciar búfer", "Clear buffer"},
+	"packets.clearDone": {"Búfer vaciado", "Buffer cleared"},
 	"packets.interfaceEmpty": {
 		"No hay interfaces disponibles; espera a que sentineld registre datos.",
 		"No interfaces available; wait for sentineld to record data.",
@@ -470,9 +480,15 @@ var catalog = map[string][2]string{
 	"packets.icmpType":   {"ICMP tipo %d, código %d", "ICMP type %d, code %d"},
 
 	"protocols.intro": {
-		"Cada paquete se clasifica por su protocolo principal (TCP, UDP, ICMP, ARP, etc.). La barra compara los bytes de cada protocolo con el que más consume.",
-		"Each packet is classified by its main protocol (TCP, UDP, ICMP, ARP, etc.). The bar compares each protocol's bytes with the largest one.",
+		"Cada paquete se clasifica por su protocolo principal (TCP, UDP, ICMP, ARP, etc.). La gráfica circular y su leyenda muestran cuántos bytes aporta cada uno.",
+		"Each packet is classified by its main protocol (TCP, UDP, ICMP, ARP, etc.). The donut chart and its legend show how many bytes each one contributes.",
 	},
+	"protocols.chartTitle": {"Tráfico por protocolo", "Traffic by protocol"},
+	"protocols.chartSub": {
+		"Reparto de los bytes capturados; pasa el cursor por la gráfica para ver el porcentaje.",
+		"Share of captured bytes; hover the chart to see the percentage.",
+	},
+	"protocols.other":        {"Otros", "Others"},
 	"protocols.summary":      {"%d paquetes · %s en total", "%d packets · %s total"},
 	"protocols.summaryEmpty": {"Sin paquetes que resumir", "No packets to summarize"},
 	"protocols.empty": {
@@ -773,8 +789,8 @@ var catalog = map[string][2]string{
 	"settings.source":   {"Origen de los datos", "Data source"},
 	"settings.database": {"Base de datos (solo lectura)", "Database (read only)"},
 	"settings.note": {
-		"Las notificaciones, la retención del historial, las unidades de velocidad y la exportación llegarán en fases siguientes.",
-		"Notifications, history retention, speed units and export arrive in later phases.",
+		"Los cambios de idioma, tema y actualización se guardan automáticamente en tu equipo. La exportación del historial está en Estadísticas.",
+		"Language, theme and refresh changes are saved automatically on your machine. History export lives in Statistics.",
 	},
 	"reset":               {"Restablecer valores predeterminados", "Restore defaults"},
 	"settings.language":   {"Idioma", "Language"},
@@ -793,6 +809,21 @@ var catalog = map[string][2]string{
 	"palette.yellow":      {"Amarillo", "Yellow"},
 	"palette.gray":        {"Gris", "Gray"},
 
+	// Shared interactive controls.
+	"header.pause":     {"Pausar", "Pause"},
+	"header.resume":    {"Reanudar", "Resume"},
+	"header.pauseTip":  {"Pausar la actualización automática", "Pause automatic refresh"},
+	"header.resumeTip": {"Reanudar la actualización automática", "Resume automatic refresh"},
+	"header.paused":    {"Actualización en pausa", "Refresh paused"},
+	"search.placeholder": {
+		"Buscar…", "Search…",
+	},
+	"list.noMatches": {"Sin resultados para «%s».", "No matches for \"%s\"."},
+	"list.filtered":  {"%d de %d", "%d of %d"},
+	"row.copy":       {"Copiar", "Copy"},
+	"row.copyTip":    {"Copiar %s al portapapeles", "Copy %s to clipboard"},
+	"row.copied":     {"Copiado al portapapeles", "Copied to clipboard"},
+
 	// About.
 	"about.project": {"Sobre el proyecto", "About the project"},
 	"about.description": {
@@ -804,8 +835,8 @@ var catalog = map[string][2]string{
 	"about.version":   {"Versión", "Version"},
 	"about.status":    {"Estado de desarrollo", "Development status"},
 	"about.statusText": {
-		"Fases 0–7 completadas — desarrollo finalizado",
-		"Phases 0–7 complete — development finished",
+		"Fases 0–8 completadas — interactividad y experiencia de usuario",
+		"Phases 0–8 complete — interactivity and user experience",
 	},
 	"about.platform":  {"Plataforma principal", "Main platform"},
 	"about.tech":      {"Tecnologías utilizadas", "Technologies"},

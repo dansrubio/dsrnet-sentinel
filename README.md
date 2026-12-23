@@ -16,11 +16,11 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phases 0–7 complete (engine, native GUI, traffic analysis, diagnostics,
-Wi-Fi, security, statistics, optimisation and stability).** The daemon, CLI
-and desktop application work with real data; Phase 7 added bounded memory
-paths, background live reads, scan guards, permission documentation and the
-final documentation pass.
+**Phases 0–8 complete (engine, native GUI, traffic analysis, diagnostics,
+Wi-Fi, security, statistics, optimisation and stability, interactivity and
+user experience).** The daemon, CLI and desktop application work with real
+data; Phase 8 added interactive hoverable/pinnable charts, search and sort
+toolbars, copy actions, refresh pause and reorganised pages.
 
 ## What it does
 
@@ -141,9 +141,14 @@ combinations (Blue, Teal, Green, Purple, Pink, Red, Orange, Yellow and Grey),
 each with a true circular colour swatch, short press feedback and crossfade
 page transitions. Network, Processes and Traffic replace proportional bars
 with clear numeric values, and the process page adds a memory donut chart
-with a side legend and simple numbers; line charts use smooth curves. The
-About page shows the developer's GitHub profile photo and icon links with the
-network name. The interface speaks Spanish and English, and preferences are saved in
+with a side legend and simple numbers; line charts use smooth curves with
+fixed fills and interactive hover/click-pin callouts, and donuts highlight
+the hovered slice. Pages are rearranged around the most useful blocks, with
+search filters for connections, processes, routes, neighbours, devices,
+events, packets, protocols and Wi-Fi networks, process sorting, one-click copy
+chips, a header pause/resume control and a clear-buffer action. Protocols add
+a traffic donut chart with a side legend. The About page shows the
+developer's GitHub profile photo and icon links with the network name. The interface speaks Spanish and English, and preferences are saved in
 `gui.json` next to `config.toml`. Snapshots and live host reads (sockets,
 processes, routes, neighbours and Wi-Fi interfaces) run off the GTK thread and
 in parallel with the store load so the interface stays responsive when switching

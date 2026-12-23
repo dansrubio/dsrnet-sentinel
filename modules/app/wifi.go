@@ -32,6 +32,9 @@ type wifiIfaceRowW struct {
 type wifiNetRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 func newWifiIfaceRow() wifiIfaceRowW {
@@ -48,10 +51,18 @@ func newWifiIfaceRow() wifiIfaceRowW {
 	return wifiIfaceRowW{root: root, title: title, state: state, detail: detail}
 }
 
-func newWifiNetRow() wifiNetRowW {
+func (a *app) newWifiNetRow(idx int) wifiNetRowW {
 	root := card()
 	row := wifiNetRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.wifiScanRows[idx].copyTitle },
+		func() string { return a.wifiScanRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	return row
 }
@@ -78,6 +89,11 @@ func (a *app) buildWifi() *gtkui.Box {
 	a.wifiScanStatus.SetVisible(false)
 	row.Append(a.wifiScanStatus)
 	scan.Append(row)
+	entry := a.searchEntry(a.wifiQuery, func(q string) {
+		a.wifiQuery = q
+		a.renderWifiNetworks()
+	})
+	scan.Append(searchToolbar(entry))
 	a.wifiScanSummary = newLabel("", "card-title")
 	a.wifiScanSummary.SetVisible(false)
 	scan.Append(a.wifiScanSummary)
@@ -200,13 +216,27 @@ func (a *app) updateWifi(snap dashboard.Snapshot, live liveSnapshot) {
 	a.renderWifiNetworks()
 }
 
-// renderWifiNetworks updates the nearby network rows from a.wifiNetworks.
+// renderWifiNetworks updates the nearby network rows from a.wifiNetworks,
+// applying the search query before the row cap.
 func (a *app) renderWifiNetworks() {
 	if a.wifiScanBox == nil || a.wifiScanEmpty == nil || a.wifiScanSummary == nil {
 		return
 	}
-	nets := a.wifiNetworks
-	if len(nets) == 0 {
+	l := a.prefs.Language
+	type wifiText struct {
+		title, detail string
+	}
+	all := make([]wifiText, 0, len(a.wifiNetworks))
+	filtered := make([]wifiText, 0, len(a.wifiNetworks))
+	for _, n := range a.wifiNetworks {
+		_, connected := a.wifiConnected[strings.ToLower(n.BSSID)]
+		t := wifiText{title: l.wifiNetworkTitle(n, connected), detail: l.wifiNetworkDetail(n)}
+		all = append(all, t)
+		if matchesQuery(a.wifiQuery, t.title, t.detail, n.SSID, n.BSSID, n.Security) {
+			filtered = append(filtered, t)
+		}
+	}
+	if len(all) == 0 {
 		for _, row := range a.wifiScanRows {
 			row.root.SetVisible(false)
 		}
@@ -226,33 +256,42 @@ func (a *app) renderWifiNetworks() {
 		a.wifiScanEmpty.SetVisible(!a.wifiScanning)
 		return
 	}
-	a.wifiScanEmpty.SetVisible(false)
-	shown := len(nets)
+	shown := len(filtered)
 	if shown > maxWifiRows {
 		shown = maxWifiRows
 	}
-	l := a.prefs.Language
-	summary := l.t("wifi.scanSummary", len(nets))
-	if shown < len(nets) {
+	summary := l.t("wifi.scanSummary", len(all))
+	if strings.TrimSpace(a.wifiQuery) != "" {
+		summary = a.filteredSummary(summary, len(filtered), len(all))
+	}
+	if shown < len(filtered) {
 		summary = joinNonEmpty(" · ", summary, l.t("wifi.truncated", maxWifiRows))
 	}
 	a.wifiScanSummary.SetText(summary)
 	a.wifiScanSummary.SetVisible(true)
 	for i := 0; i < shown; i++ {
 		for i >= len(a.wifiScanRows) {
-			row := newWifiNetRow()
-			a.wifiScanRows = append(a.wifiScanRows, row)
-			a.wifiScanBox.Append(row.root)
+			a.wifiScanRows = append(a.wifiScanRows, a.newWifiNetRow(i))
+			a.wifiScanBox.Append(a.wifiScanRows[i].root)
 		}
-		row := a.wifiScanRows[i]
+		row := &a.wifiScanRows[i]
 		row.root.SetVisible(true)
-		n := nets[i]
-		_, connected := a.wifiConnected[strings.ToLower(n.BSSID)]
-		row.title.SetText(l.wifiNetworkTitle(n, connected))
-		row.detail.SetText(l.wifiNetworkDetail(n))
+		row.copyTitle = filtered[i].title
+		row.copyText = joinNonEmpty("\n", filtered[i].title, filtered[i].detail)
+		row.title.SetText(filtered[i].title)
+		row.detail.SetText(filtered[i].detail)
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", filtered[i].title))
 	}
 	for _, row := range a.wifiScanRows[shown:] {
 		row.root.SetVisible(false)
+	}
+	if shown == 0 {
+		a.wifiScanEmpty.SetText(a.noMatchesText(a.wifiQuery))
+		a.wifiScanEmpty.RemoveCSSClass("bad")
+		a.wifiScanEmpty.AddCSSClass("dim")
+		a.wifiScanEmpty.SetVisible(true)
+	} else {
+		a.wifiScanEmpty.SetVisible(false)
 	}
 }
 

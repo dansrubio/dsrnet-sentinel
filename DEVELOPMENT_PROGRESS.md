@@ -5,9 +5,9 @@
 > herramienta se marca como completada sin implementación real probada.
 
 - **Última actualización:** 2026-12-22
-- **Fase actual:** Fase 7 — Optimización y estabilidad (completada); fases 0–7 completadas
-- **Última tarea completada:** Rediseño de temas y gráficas (tema base claro/oscuro + 9 paletas de color simples, círculos Cairo reales, sin barras en Red/Procesos/Tráfico/Protocolos y gráfica circular de memoria por proceso con leyenda); antes: Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
-- **Herramienta en desarrollo:** Ninguna (todas las fases 0–7 completadas)
+- **Fase actual:** Fase 8 — Interactividad y experiencia de usuario (completada); fases 0–8 completadas
+- **Última tarea completada:** Fase 8 (relleno de gráficas corregido, gráficas con cursor y fijado, donuts interactivas, buscadores, ordenación de procesos, copia, pausa/reanudar, vaciado del búfer, gráfica de protocolos y páginas reorganizadas); antes: rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Herramienta en desarrollo:** Ninguna (todas las fases 0–8 completadas)
 - **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
 ---
@@ -77,6 +77,8 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
     con la apertura/carga del store; la GUI solo renderiza el snapshot recibido.
   - `sections.go`: builders y actualización de cada sección (widgets reutilizados).
   - `process_chart.go`: agregación pura de procesos por memoria para la gráfica circular (top 8 + «Otros» y porcentajes).
+  - `interact.go`: filtrado de listas por términos, ordenación de procesos y agregación de protocolos para su gráfica circular.
+  - `ui_helpers.go`: buscador reutilizable, barra de herramientas y chip de copia.
   - `settings.go`: páginas Configuración (actualización, idioma, tema claro/oscuro, 9 paletas de color y origen de datos) y Acerca de (foto de perfil y redes con icono).
   - `avatar.go`: descarga y caché atómica de la foto de perfil de GitHub para
     Acerca de, con marcador neutro si falla.
@@ -180,7 +182,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Network Interfaces | [x] | Velocidades ↓/↑, estado, MAC, MTU, IP/máscara (CIDR) y gateway predeterminado (IPv4/IPv6) reales |
 | Dispositivos LAN | [x] | Hostname/IP/MAC/interfaz/fabricante/modelo (UPnP/mDNS) y botón para copiar todos los datos de cada dispositivo (antes: pestaña propia) |
 | Connections Monitor | [x] | Conexiones TCP/UDP con IP/puerto local y remoto, estado, UID, PID y proceso cuando es visible (página «Conexiones»; vivo, sin persistir) |
-| Processes Monitor | [x] | Gráfica circular de memoria por proceso con leyenda lateral y valores simples; lista de procesos con memoria RSS, tiempo de CPU acumulado, hilos y sockets abiertos (página «Procesos»; vivo, sin persistir) |
+| Processes Monitor | [x] | Gráfica circular interactiva de memoria por proceso con leyenda lateral y valores simples; lista de procesos con buscador, ordenación, copia y memoria RSS, tiempo de CPU acumulado, hilos y sockets abiertos (página «Procesos»; vivo, sin persistir) |
 | Routing Table | [x] | Rutas IPv4/IPv6 con destino CIDR, puerta de enlace, interfaz, métrica y rechazo (página «Rutas»; vivo, sin persistir) |
 | ARP / Neighbor Inspector | [x] | Vecinos IPv4/IPv6 con IP, MAC, interfaz y estado (REACHABLE, STALE, INCOMPLETE…), vía netlink y respaldo `/proc/net/arp` (página «Caché ARP / NDP»; vivo, sin persistir) |
 
@@ -190,7 +192,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 |---|---|---|
 | Traffic Monitor | [x] | Gráfica de descarga/subida en tiempo real (hasta 120 muestras) y acumulado hoy/mes/proyección real |
 | Packet Analyzer | [x] | Captura en vivo por interfaz con socket `AF_PACKET` (root o `CAP_NET_RAW`), búfer de 500 paquetes, lista de los 200 más recientes con resumen decodificado |
-| Protocol Statistics | [x] | Reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con valores simples, sin barras |
+| Protocol Statistics | [x] | Gráfica circular interactiva de tráfico por protocolo con leyenda lateral y lista con buscador; reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con valores simples |
 | PCAP Manager | [x] | Guardado atómico y carga en flujo de archivos PCAP clásicos (Ethernet, µs) que conserva solo los 500 paquetes más recientes, con cada registro limitado a 1 MiB |
 
 ### TAB 4 — Diagnostics
@@ -241,7 +243,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | About the Project | [x] | Descripción exacta pedida, versión real de build y enlace al repositorio con icono y nombre visible |
 | Developer (Telegram/GitHub) | [x] | Foto de perfil de GitHub descargada en segundo plano y cacheada (con marcador si falla); enlaces a Telegram y GitHub con icono y nombre de la red |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [x] | Página única (antigua Configuración + Opciones): actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN, tema base claro/oscuro, 9 paletas de color con círculos reales, origen de datos y restablecimiento; sin elementos pendientes |
+| Configuration | [x] | Página única (antigua Configuración + Opciones): apariencia primero (tema base claro/oscuro y 9 paletas con círculos reales), actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN, origen de datos y restablecimiento; sin elementos pendientes |
 
 ### Sistema de actualización en tiempo real
 
@@ -921,9 +923,48 @@ Pasos completados:
    porcentajes de la gráfica de procesos, textos ES/EN; `go vet` y
    `go test -race` de la app y compilación CGO con `make app`.
 
+### Fase 8 — Interactividad y experiencia de usuario (2026-12-22)
+
+1. **Relleno de gráficas corregido:** el trazado suave de `Chart` reiniciaba el
+   subcamino y rompía el polígono de relleno; ahora el área se construye como
+   un único camino cerrado, recortado al rectángulo de la gráfica, y la línea
+   se traza por separado. Las curvas conservan su suavizado.
+2. **Gráficas de líneas interactivas:** al pasar el cursor muestran una guía
+   vertical, marcadores y un recuadro con la hora y los valores; un clic fija
+   o suelta el punto seleccionado. Tráfico, latencia e histórico usan etiquetas
+   horarias y formatos propios (tasas, milisegundos y bytes).
+3. **Gráficas circulares interactivas:** el cursor resalta la porción y muestra
+   su porcentaje en el centro; se aplica a la memoria por proceso y a una nueva
+   gráfica de tráfico por protocolo con leyenda lateral. `gtkui.DonutSliceAt`
+   concentra la geometría del anillo en Go puro.
+4. **Interacción con listas:** buscadores con filtrado por varios términos en
+   Conexiones, Procesos, Rutas, Vecinos, Dispositivos, Eventos, Paquetes,
+   Protocolos y Wi-Fi; ordenación de procesos por memoria, CPU o nombre; botón
+   de copiar en filas y resultados; pausa/reanudar el refresco desde la
+   cabecera; vaciado del búfer de captura; resúmenes y estados sin resultados.
+5. **Páginas reorganizadas:** Resumen muestra primero métricas y uso, luego la
+   gráfica y las IP; Red coloca interfaces, gráfica de latencia y pings;
+   Tráfico pone la gráfica arriba y el uso en fila; Procesos y Protocolos
+   muestran su gráfica antes de la lista; Estadísticas agrupa los resúmenes en
+   fila y ordena histórico, picos, interfaces, destinos, protocolos, buckets,
+   eventos, límites y exportación; Configuración abre con Apariencia.
+6. **Textos:** se corrigieron las notas que aún hablaban de barras, se añadió
+   la ayuda de interacción de las gráficas y el catálogo ES/EN quedó
+   sincronizado; Acerca de indica «Fases 0–8 completadas — interactividad y
+   experiencia de usuario».
+7. **Archivos:** `modules/app/gtkui/gtkui.go`, `interact.go` (nuevo),
+   `interact_test.go` (nuevo), `ui_helpers.go` (nuevo), `window.go`,
+   `sections.go`, `capture.go`, `traffic.go`, `stats.go`, `wifi.go`,
+   `settings.go`, `security.go`, `style.go`, `i18n.go`, `README.md`,
+   `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+8. **Pruebas:** filtrado por consulta, ordenación de procesos, agregación de
+   protocolos, etiquetas horarias y geometría `DonutSliceAt`; `go vet`,
+   `go test -race` de la app, `make vet test headers build`, compilación de
+   la app GTK y compilación cruzada Windows/Linux arm64.
+
 ## 9. Estado actual del proyecto
 
-- **Fases 0–7 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
+- **Fases 0–8 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
   en `~/.local/bin`, servicio systemd --user activo, app de escritorio instalada
   y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
@@ -959,7 +1000,7 @@ Pasos completados:
 
 ## 11. Funcionalidades pendientes
 
-Ninguna funcionalidad de las fases 0–7. Únicamente quedan límites intencionales
+Ninguna funcionalidad de las fases 0–8. Únicamente quedan límites intencionales
 documentados en la sección 7 y explicados en la propia interfaz:
 
 - El histórico persistido no incluye tráfico por aplicación ni por protocolo de

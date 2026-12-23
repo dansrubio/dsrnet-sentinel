@@ -33,6 +33,9 @@ type captureEvent struct {
 type packetRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 type protoRowW struct {
@@ -310,61 +313,158 @@ func (a *app) updateCaptureInterfaces(snap dashboard.Snapshot) {
 	a.captureIfaceDrop = drop
 }
 
-// updatePacketViews renders the packet list, protocol summary and PCAP buffer
-// line from captureFrames. It is safe to call while some pages are not built.
+// clearBuffer stops a running capture and empties the packet buffer so the
+// tables, chart and PCAP summary start from zero.
+func (a *app) clearBuffer() {
+	if a.captureRunning {
+		a.stopCapture()
+	}
+	a.captureFrames = nil
+	a.captureTotal = 0
+	a.captureErr = nil
+	a.updatePacketViews()
+	a.updateCaptureControls()
+	if a.captureStatus != nil {
+		a.captureStatus.SetText(a.tr("packets.clearDone"))
+		for _, c := range []string{"dim", "ok", "bad"} {
+			a.captureStatus.RemoveCSSClass(c)
+		}
+		a.captureStatus.AddCSSClass("ok")
+	}
+}
+
+// updatePacketViews renders the packet list, protocol chart, protocol summary
+// and PCAP buffer line from captureFrames. It is safe to call while some pages
+// are not built.
 func (a *app) updatePacketViews() {
 	l := a.prefs.Language
 	total := len(a.captureFrames)
 	sum := packets.Summarize(a.captureFrames)
 
-	if a.captureSummary != nil {
-		switch {
-		case total == 0:
-			a.captureSummary.SetText(a.tr("packets.summaryEmpty"))
-		case a.captureTotal > total:
-			s := a.tr("packets.summary", total, a.captureTotal)
-			a.captureSummary.SetText(joinNonEmpty(" · ", s, a.tr("packets.truncated", maxCaptureFrames)))
-		default:
-			a.captureSummary.SetText(a.tr("packets.summary", total, a.captureTotal))
-		}
-	}
-
 	if a.pktBox != nil {
-		shown := total
+		matched := 0
+		for i := total - 1; i >= 0; i-- {
+			p := packets.Parse(a.captureFrames[i])
+			title := l.packetTitle(p)
+			detail := l.packetDetail(p)
+			if !matchesQuery(a.pktQuery, title, detail, p.Protocol, p.SrcIP, p.DstIP) {
+				continue
+			}
+			if matched >= maxPacketRows {
+				matched++
+				continue
+			}
+			for matched >= len(a.pktRows) {
+				a.pktRows = append(a.pktRows, a.newPacketRow(matched))
+				a.pktBox.Append(a.pktRows[matched].root)
+			}
+			row := &a.pktRows[matched]
+			row.root.SetVisible(true)
+			row.copyTitle = title
+			row.copyText = joinNonEmpty("\n", title, detail)
+			row.title.SetText(title)
+			row.detail.SetText(detail)
+			row.copyBtn.SetTooltipText(a.tr("row.copyTip", title))
+			matched++
+		}
+		shown := matched
 		if shown > maxPacketRows {
 			shown = maxPacketRows
-		}
-		for i := 0; i < shown; i++ {
-			for i >= len(a.pktRows) {
-				row := newPacketRow()
-				a.pktRows = append(a.pktRows, row)
-				a.pktBox.Append(row.root)
-			}
-			p := packets.Parse(a.captureFrames[total-1-i])
-			row := a.pktRows[i]
-			row.root.SetVisible(true)
-			row.title.SetText(l.packetTitle(p))
-			row.detail.SetText(l.packetDetail(p))
 		}
 		for _, row := range a.pktRows[shown:] {
 			row.root.SetVisible(false)
 		}
+		if a.captureSummary != nil {
+			switch {
+			case total == 0:
+				a.captureSummary.SetText(a.tr("packets.summaryEmpty"))
+			case a.captureTotal > total:
+				s := a.tr("packets.summary", total, a.captureTotal)
+				if strings.TrimSpace(a.pktQuery) != "" {
+					s = a.filteredSummary(s, shown, total)
+				}
+				a.captureSummary.SetText(joinNonEmpty(" · ", s, a.tr("packets.truncated", maxCaptureFrames)))
+			default:
+				s := a.tr("packets.summary", total, total)
+				if strings.TrimSpace(a.pktQuery) != "" {
+					s = a.filteredSummary(s, shown, total)
+				}
+				a.captureSummary.SetText(s)
+			}
+		}
 		if a.pktEmpty != nil {
-			a.pktEmpty.SetText(a.tr("packets.empty"))
-			a.pktEmpty.SetVisible(total == 0)
+			switch {
+			case total == 0:
+				a.pktEmpty.SetText(a.tr("packets.empty"))
+				a.pktEmpty.SetVisible(true)
+			case matched == 0:
+				a.pktEmpty.SetText(a.noMatchesText(a.pktQuery))
+				a.pktEmpty.SetVisible(true)
+			default:
+				a.pktEmpty.SetVisible(false)
+			}
 		}
 	}
 
 	if a.protoBox != nil {
+		slices, _ := protocolChartData(sum.Protocols, maxProtocolSlices)
+		if a.protoChartCard != nil && a.protoChart != nil {
+			a.protoChartCard.SetVisible(len(sum.Protocols) > 0)
+			values := make([]float64, len(slices))
+			hover := make([]string, len(slices))
+			colors := donutPalette(a.theme)
+			if a.protoLegendBox != nil {
+				for i, sl := range slices {
+					values[i] = float64(sl.Bytes)
+					hover[i] = l.decimal(sl.Share) + " %"
+					for i >= len(a.protoLegendRows) {
+						row := newProcessLegendRow()
+						a.protoLegendRows = append(a.protoLegendRows, row)
+						a.protoLegendBox.Append(row.root)
+					}
+					row := a.protoLegendRows[i]
+					row.root.SetVisible(true)
+					row.dot.SetColor(colors[i%len(colors)])
+					name := sl.Name
+					if sl.Other {
+						name = a.tr("protocols.other")
+					}
+					row.name.SetText(name)
+					row.value.SetText(a.tr("processes.chartValue",
+						dashboard.FormatBytes(sl.Bytes), l.decimal(sl.Share)))
+				}
+				for _, row := range a.protoLegendRows[len(slices):] {
+					row.root.SetVisible(false)
+				}
+			}
+			a.protoChart.SetHoverLabels(hover)
+			a.protoChart.SetSlices(values, dashboard.FormatBytes(sum.TotalBytes))
+		}
+		filtered := make([]packets.ProtocolStat, 0, len(sum.Protocols))
+		for _, ps := range sum.Protocols {
+			pct := 0.0
+			if sum.TotalBytes > 0 {
+				pct = float64(ps.Bytes) * 100 / float64(sum.TotalBytes)
+			}
+			detail := a.tr("protocols.row", ps.Packets,
+				dashboard.FormatBytes(ps.Bytes), l.decimal(pct))
+			if matchesQuery(a.protoQuery, ps.Protocol, detail) {
+				filtered = append(filtered, ps)
+			}
+		}
 		if a.protoSummary != nil {
 			if sum.TotalPackets == 0 {
 				a.protoSummary.SetText(a.tr("protocols.summaryEmpty"))
 			} else {
-				a.protoSummary.SetText(a.tr("protocols.summary", sum.TotalPackets,
-					dashboard.FormatBytes(sum.TotalBytes)))
+				s := a.tr("protocols.summary", sum.TotalPackets,
+					dashboard.FormatBytes(sum.TotalBytes))
+				if strings.TrimSpace(a.protoQuery) != "" {
+					s = a.filteredSummary(s, len(filtered), len(sum.Protocols))
+				}
+				a.protoSummary.SetText(s)
 			}
 		}
-		for i, ps := range sum.Protocols {
+		for i, ps := range filtered {
 			for i >= len(a.protoRows) {
 				row := newProtoRow()
 				a.protoRows = append(a.protoRows, row)
@@ -380,12 +480,19 @@ func (a *app) updatePacketViews() {
 			row.detail.SetText(a.tr("protocols.row", ps.Packets,
 				dashboard.FormatBytes(ps.Bytes), l.decimal(pct)))
 		}
-		for _, row := range a.protoRows[len(sum.Protocols):] {
+		for _, row := range a.protoRows[len(filtered):] {
 			row.root.SetVisible(false)
 		}
 		if a.protoEmpty != nil {
-			a.protoEmpty.SetText(a.tr("protocols.empty"))
-			a.protoEmpty.SetVisible(len(sum.Protocols) == 0)
+			if len(sum.Protocols) == 0 {
+				a.protoEmpty.SetText(a.tr("protocols.empty"))
+				a.protoEmpty.SetVisible(true)
+			} else if len(filtered) == 0 {
+				a.protoEmpty.SetText(a.noMatchesText(a.protoQuery))
+				a.protoEmpty.SetVisible(true)
+			} else {
+				a.protoEmpty.SetVisible(false)
+			}
 		}
 	}
 

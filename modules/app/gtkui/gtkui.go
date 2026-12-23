@@ -19,6 +19,12 @@ extern gboolean goIdle(void *data);
 extern void goDrawChart(void *data, cairo_t *cr, int width, int height);
 extern void goDrawDot(void *data, cairo_t *cr, int width, int height);
 extern void goDrawDonut(void *data, cairo_t *cr, int width, int height);
+extern void goChartMotion(void *data, double x, double y, int width, int height);
+extern void goChartLeave(void *data);
+extern void goChartClick(void *data, double x, double y);
+extern void goDonutMotion(void *data, double x, double y, int width, int height);
+extern void goDonutLeave(void *data);
+extern void goEntryChanged(void *data);
 
 static void activate_cb(GtkApplication *app, void *data) { goActivate(data); }
 static void clicked_cb(GtkButton *btn, void *data) { goButtonClicked(data); }
@@ -35,6 +41,35 @@ static void dot_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height
 }
 static void donut_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
 	goDrawDonut(data, cr, width, height);
+}
+static void chart_motion_cb(GtkEventControllerMotion *c, double x, double y, void *data) {
+	GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(c));
+	goChartMotion(data, x, y, w != NULL ? gtk_widget_get_width(w) : 0,
+		w != NULL ? gtk_widget_get_height(w) : 0);
+}
+static void chart_leave_cb(GtkEventControllerMotion *c, void *data) {
+	(void)c;
+	goChartLeave(data);
+}
+static void chart_click_cb(GtkGestureClick *g, int n_press, double x, double y, void *data) {
+	(void)g;
+	if (n_press == 1) goChartClick(data, x, y);
+}
+static void donut_motion_cb(GtkEventControllerMotion *c, double x, double y, void *data) {
+	GtkWidget *w = gtk_event_controller_get_widget(GTK_EVENT_CONTROLLER(c));
+	goDonutMotion(data, x, y, w != NULL ? gtk_widget_get_width(w) : 0,
+		w != NULL ? gtk_widget_get_height(w) : 0);
+}
+static void donut_leave_cb(GtkEventControllerMotion *c, void *data) {
+	(void)c;
+	goDonutLeave(data);
+}
+static void entry_changed_cb(GtkEditable *e, void *data) {
+	(void)e;
+	goEntryChanged(data);
+}
+static void connect_entry_changed(void *w, void *data) {
+	g_signal_connect(w, "changed", G_CALLBACK(entry_changed_cb), data);
 }
 
 static void connect_activate(void *app) {
@@ -73,6 +108,10 @@ static void set_dot_draw_data(GtkWidget *w, void *data) {
 }
 static void set_donut_draw_data(GtkWidget *w, void *data) {
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), donut_draw_cb, data, NULL);
+	GtkEventController *motion = gtk_event_controller_motion_new();
+	gtk_widget_add_controller(w, motion);
+	g_signal_connect(motion, "motion", G_CALLBACK(donut_motion_cb), data);
+	g_signal_connect(motion, "leave", G_CALLBACK(donut_leave_cb), data);
 }
 static void draw_dot(cairo_t *cr, int width, int height, double r, double g, double b) {
 	double side = width < height ? width : height;
@@ -84,7 +123,8 @@ static void draw_dot(cairo_t *cr, int width, int height, double r, double g, dou
 }
 static void draw_donut(cairo_t *cr, int width, int height, const double *vals, int n,
 		const double *colors, double tr, double tg, double tb,
-		double ar, double ag, double ab, const char *center) {
+		double ar, double ag, double ab, const char *center,
+		int hover, const char *hover_center) {
 	double side = width < height ? width : height;
 	double radius = side / 2.0 - 6.0;
 	if (radius <= 4.0) return;
@@ -107,33 +147,38 @@ static void draw_donut(cairo_t *cr, int width, int height, const double *vals, i
 			if (vals[i] <= 0) continue;
 			double sweep = 6.283185307179586 * vals[i] / total;
 			double g = sweep > gap * 2.0 ? gap : 0.0;
-			cairo_set_line_width(cr, thickness);
-			cairo_set_source_rgba(cr, colors[i*3], colors[i*3+1], colors[i*3+2], 1.0);
+			double lw = i == hover ? thickness * 1.22 : thickness;
+			cairo_set_line_width(cr, lw);
+			cairo_set_source_rgba(cr, colors[i*3], colors[i*3+1], colors[i*3+2], i == hover ? 1.0 : 0.92);
 			cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
 			cairo_arc(cr, cx, cy, mid, start + g, start + sweep - g);
 			cairo_stroke(cr);
 			start += sweep;
 		}
 	}
-	if (center != NULL && center[0] != '\0') {
+	const char *label = center;
+	if (hover >= 0 && hover < n && hover_center != NULL && hover_center[0] != '\0') {
+		label = hover_center;
+	}
+	if (label != NULL && label[0] != '\0') {
 		cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
 		double fs = radius * 0.33;
 		if (fs < 10.0) fs = 10.0;
 		cairo_set_font_size(cr, fs);
 		cairo_text_extents_t ext;
-		cairo_text_extents(cr, center, &ext);
+		cairo_text_extents(cr, label, &ext);
 		double maxw = 2.0 * (radius - thickness) - 6.0;
 		if (maxw > 0 && ext.width > maxw) {
 			fs = fs * maxw / ext.width;
 			if (fs < 8.0) fs = 8.0;
 			cairo_set_font_size(cr, fs);
-			cairo_text_extents(cr, center, &ext);
+			cairo_text_extents(cr, label, &ext);
 		}
 		cairo_set_source_rgba(cr, ar, ag, ab, 1.0);
 		double tx = cx - ext.width / 2.0 - ext.x_bearing;
 		double ty = cy - ext.height / 2.0 - ext.y_bearing;
 		cairo_move_to(cr, tx, ty);
-		cairo_show_text(cr, center);
+		cairo_show_text(cr, label);
 		cairo_new_path(cr);
 	}
 }
@@ -189,6 +234,14 @@ static const char *entry_get_text(GtkWidget *w) {
 }
 static void set_chart_draw_data(GtkWidget *w, void *data) {
 	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), chart_draw_cb, data, NULL);
+	GtkEventController *motion = gtk_event_controller_motion_new();
+	gtk_widget_add_controller(w, motion);
+	g_signal_connect(motion, "motion", G_CALLBACK(chart_motion_cb), data);
+	g_signal_connect(motion, "leave", G_CALLBACK(chart_leave_cb), data);
+	GtkGesture *click = gtk_gesture_click_new();
+	gtk_gesture_single_set_button(GTK_GESTURE_SINGLE(click), 1);
+	gtk_widget_add_controller(w, GTK_EVENT_CONTROLLER(click));
+	g_signal_connect(click, "pressed", G_CALLBACK(chart_click_cb), data);
 }
 static void queue_redraw_widget(GtkWidget *w) { gtk_widget_queue_draw(w); }
 static void stack_set_crossfade(void *stack, guint ms) {
@@ -232,10 +285,10 @@ static double chart_point_y(double pad, double h, const double *vals, int i, dou
 	return pad + h * (1.0 - chart_clamp(vals[i], max) / max);
 }
 static void chart_smooth_path(cairo_t *cr, double pad, double w, double h,
-		const double *vals, int n, double max) {
+		const double *vals, int n, double max, int move) {
 	double x0 = chart_point_x(pad, w, n, 0);
 	double y0 = chart_point_y(pad, h, vals, 0, max);
-	cairo_move_to(cr, x0, y0);
+	if (move) cairo_move_to(cr, x0, y0);
 	for (int i = 0; i < n - 1; i++) {
 		int i0 = i - 1 < 0 ? 0 : i - 1;
 		int i3 = i + 2 >= n ? n - 1 : i + 2;
@@ -261,16 +314,21 @@ static void chart_series(cairo_t *cr, double pad, double w, double h, const doub
 		cairo_fill(cr);
 		return;
 	}
+	cairo_save(cr);
+	cairo_rectangle(cr, pad, pad, w, h);
+	cairo_clip(cr);
 	if (filled) {
+		cairo_new_path(cr);
 		cairo_move_to(cr, pad, pad + h);
 		cairo_line_to(cr, chart_point_x(pad, w, n, 0), chart_point_y(pad, h, vals, 0, max));
-		chart_smooth_path(cr, pad, w, h, vals, n, max);
+		chart_smooth_path(cr, pad, w, h, vals, n, max, 0);
 		cairo_line_to(cr, pad + w, pad + h);
 		cairo_close_path(cr);
 		cairo_set_source_rgba(cr, r, g, b, 0.16);
 		cairo_fill(cr);
 	}
-	chart_smooth_path(cr, pad, w, h, vals, n, max);
+	cairo_new_path(cr);
+	chart_smooth_path(cr, pad, w, h, vals, n, max, 1);
 	cairo_set_source_rgba(cr, r, g, b, 1.0);
 	cairo_set_line_width(cr, 2.4);
 	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
@@ -280,11 +338,68 @@ static void chart_series(cairo_t *cr, double pad, double w, double h, const doub
 	double ly = chart_point_y(pad, h, vals, n - 1, max);
 	cairo_arc(cr, lx, ly, 3.8, 0, 6.283185307179586);
 	cairo_fill(cr);
+	cairo_restore(cr);
+}
+static void chart_round_rect(cairo_t *cr, double x, double y, double w, double h, double r) {
+	if (r > w / 2.0) r = w / 2.0;
+	if (r > h / 2.0) r = h / 2.0;
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -1.5707963267948966, 0);
+	cairo_arc(cr, x + w - r, y + h - r, r, 0, 1.5707963267948966);
+	cairo_arc(cr, x + r, y + h - r, r, 1.5707963267948966, 3.141592653589793);
+	cairo_arc(cr, x + r, y + r, r, 3.141592653589793, 4.71238898038469);
+	cairo_close_path(cr);
+}
+static void chart_callout(cairo_t *cr, double x, double y, double maxW,
+		const char *line1, const char *line2,
+		double tr, double tg, double tb, double br, double bg, double bb,
+		double gr, double gg, double gb) {
+	cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_NORMAL);
+	cairo_set_font_size(cr, 11.0);
+	cairo_text_extents_t e1, e2;
+	double w1 = 0.0, w2 = 0.0, h1 = 0.0, h2 = 0.0;
+	if (line1 != NULL && line1[0] != '\0') {
+		cairo_text_extents(cr, line1, &e1);
+		w1 = e1.width; h1 = e1.height;
+	}
+	if (line2 != NULL && line2[0] != '\0') {
+		cairo_text_extents(cr, line2, &e2);
+		w2 = e2.width; h2 = e2.height;
+	}
+	if (w1 == 0.0 && w2 == 0.0) return;
+	double boxW = (w1 > w2 ? w1 : w2) + 20.0;
+	double boxH = 14.0 + (h1 > 0 ? h1 + 3.0 : 0) + (h2 > 0 ? h2 : 0);
+	if (boxW > maxW) boxW = maxW;
+	if (x < 4.0) x = 4.0;
+	if (x + boxW > maxW + 4.0) x = maxW + 4.0 - boxW;
+	if (y < 2.0) y = 2.0;
+	chart_round_rect(cr, x, y, boxW, boxH, 7.0);
+	cairo_set_source_rgba(cr, br, bg, bb, 0.95);
+	cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, gr, gg, gb, 0.6);
+	cairo_set_line_width(cr, 1.0);
+	cairo_stroke(cr);
+	cairo_set_source_rgba(cr, tr, tg, tb, 1.0);
+	double ty = y + 7.0;
+	if (h1 > 0) {
+		ty += e1.height;
+		cairo_move_to(cr, x + 10.0, ty - 1.0);
+		cairo_show_text(cr, line1);
+		ty += 3.0;
+	}
+	if (h2 > 0) {
+		ty += e2.height;
+		cairo_move_to(cr, x + 10.0, ty - 1.0);
+		cairo_show_text(cr, line2);
+	}
+	cairo_new_path(cr);
 }
 static void draw_chart(cairo_t *cr, int width, int height,
 		const double *rx, int nrx, const double *tx, int ntx, double max,
 		double rxr, double rxg, double rxb, double txr, double txg, double txb,
-		double gr, double gg, double gb, int filled) {
+		double gr, double gg, double gb, int filled,
+		int hover, const char *line1, const char *line2,
+		double tr, double tg, double tb, double br, double bg, double bb) {
 	double pad = 14.0;
 	double w = width - 2.0 * pad;
 	double h = height - 2.0 * pad;
@@ -303,6 +418,40 @@ static void draw_chart(cairo_t *cr, int width, int height,
 	cairo_stroke(cr);
 	chart_series(cr, pad, w, h, tx, ntx, max, txr, txg, txb, filled);
 	chart_series(cr, pad, w, h, rx, nrx, max, rxr, rxg, rxb, filled);
+	if (hover >= 0 && nrx > 0) {
+		if (hover >= nrx) hover = nrx - 1;
+		double hx = nrx > 1 ? chart_point_x(pad, w, nrx, hover) : pad + w / 2.0;
+		double dash[] = {4.0, 4.0};
+		cairo_set_dash(cr, dash, 2, 0.0);
+		cairo_set_source_rgba(cr, gr, gg, gb, 0.65);
+		cairo_set_line_width(cr, 1.0);
+		cairo_move_to(cr, hx, pad);
+		cairo_line_to(cr, hx, pad + h);
+		cairo_stroke(cr);
+		cairo_set_dash(cr, NULL, 0, 0.0);
+		if (hover < nrx) {
+			double hy = chart_point_y(pad, h, rx, hover, max);
+			cairo_set_source_rgba(cr, rxr, rxg, rxb, 1.0);
+			cairo_arc(cr, hx, hy, 5.0, 0, 6.283185307179586);
+			cairo_fill(cr);
+			cairo_set_source_rgba(cr, br, bg, bb, 1.0);
+			cairo_arc(cr, hx, hy, 2.2, 0, 6.283185307179586);
+			cairo_fill(cr);
+		}
+		if (hover < ntx) {
+			double hy = chart_point_y(pad, h, tx, hover, max);
+			cairo_set_source_rgba(cr, txr, txg, txb, 1.0);
+			cairo_arc(cr, hx, hy, 5.0, 0, 6.283185307179586);
+			cairo_fill(cr);
+			cairo_set_source_rgba(cr, br, bg, bb, 1.0);
+			cairo_arc(cr, hx, hy, 2.2, 0, 6.283185307179586);
+			cairo_fill(cr);
+		}
+		double bx = hx + 14.0;
+		if (bx + 220.0 > pad + w) bx = hx - 234.0;
+		chart_callout(cr, bx, pad + 6.0, pad + w, line1, line2,
+			tr, tg, tb, br, bg, bb, gr, gg, gb);
+	}
 }
 static int system_prefers_dark(void) {
 	gboolean dark = FALSE;
@@ -334,6 +483,7 @@ static void add_css_for_display(const char *css) {
 import "C"
 
 import (
+	"math"
 	"strconv"
 	"strings"
 	"sync"
@@ -347,6 +497,7 @@ var (
 	clickedHandlers = make(map[unsafe.Pointer]func())
 	closeHandlers   = make(map[unsafe.Pointer]func() bool)
 	toggledHandlers = make(map[unsafe.Pointer]func())
+	changedHandlers = make(map[unsafe.Pointer]func())
 	tickFn          func() bool
 )
 
@@ -367,6 +518,13 @@ func goButtonClicked(data unsafe.Pointer) {
 //export goCheckToggled
 func goCheckToggled(data unsafe.Pointer) {
 	if fn := toggledHandlers[data]; fn != nil {
+		fn()
+	}
+}
+
+//export goEntryChanged
+func goEntryChanged(data unsafe.Pointer) {
+	if fn := changedHandlers[data]; fn != nil {
 		fn()
 	}
 }
@@ -457,10 +615,94 @@ func goDrawDonut(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
 	}
 	center := C.CString(st.center)
 	defer C.free(unsafe.Pointer(center))
+	hoverText := C.CString(st.hoverLabel())
+	defer C.free(unsafe.Pointer(hoverText))
 	C.draw_donut(cr, width, height, vals, C.int(len(st.slices)), colors,
 		C.double(st.trackColor[0]), C.double(st.trackColor[1]), C.double(st.trackColor[2]),
 		C.double(st.textColor[0]), C.double(st.textColor[1]), C.double(st.textColor[2]),
-		center)
+		center, C.int(st.hover), hoverText)
+}
+
+// donutHoverLabel returns the centre text shown while a slice is hovered.
+func (st *donutState) hoverLabel() string {
+	if st.hover < 0 || st.hover >= len(st.slices) || st.hover >= len(st.hoverLabels) {
+		return ""
+	}
+	return st.hoverLabels[st.hover]
+}
+
+//export goDonutMotion
+func goDonutMotion(data unsafe.Pointer, x, y C.double, width, height C.int) {
+	st := donutStates[data]
+	if st == nil {
+		return
+	}
+	idx := DonutSliceAt(float64(x), float64(y), float64(width), float64(height), st.slices)
+	if idx != st.hover {
+		st.hover = idx
+		C.queue_redraw_widget((*C.GtkWidget)(data))
+	}
+}
+
+//export goDonutLeave
+func goDonutLeave(data unsafe.Pointer) {
+	st := donutStates[data]
+	if st == nil || st.hover == -1 {
+		return
+	}
+	st.hover = -1
+	C.queue_redraw_widget((*C.GtkWidget)(data))
+}
+
+// DonutSliceAt returns the slice under (x, y) inside a square donut chart of
+// width×height pixels, or -1 when the pointer is outside the ring or there
+// are no positive values. It uses the same geometry as draw_donut.
+func DonutSliceAt(x, y, width, height float64, values []float64) int {
+	if width <= 0 || height <= 0 || len(values) == 0 {
+		return -1
+	}
+	side := math.Min(width, height)
+	radius := side/2.0 - 6.0
+	if radius <= 4.0 {
+		return -1
+	}
+	thickness := radius * 0.30
+	mid := radius - thickness/2.0
+	dx := x - width/2.0
+	dy := y - height/2.0
+	dist := math.Hypot(dx, dy)
+	half := thickness * 0.72
+	if dist < mid-half || dist > mid+half {
+		return -1
+	}
+	total := 0.0
+	for _, v := range values {
+		if v > 0 {
+			total += v
+		}
+	}
+	if total <= 0 {
+		return -1
+	}
+	angle := math.Atan2(dy, dx) + math.Pi/2.0
+	for angle < 0 {
+		angle += 2 * math.Pi
+	}
+	angle = math.Mod(angle, 2*math.Pi)
+	acc := 0.0
+	last := -1
+	for i, v := range values {
+		if v <= 0 {
+			continue
+		}
+		last = i
+		sweep := 2 * math.Pi * v / total
+		if angle < acc+sweep {
+			return i
+		}
+		acc += sweep
+	}
+	return last
 }
 
 //export goDrawChart
@@ -476,12 +718,88 @@ func goDrawChart(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
 	if len(st.second) > 0 {
 		second = (*C.double)(unsafe.Pointer(&st.second[0]))
 	}
+	hover := st.activeIndex()
+	line1, line2 := st.hoverLines(hover)
+	c1 := C.CString(line1)
+	defer C.free(unsafe.Pointer(c1))
+	c2 := C.CString(line2)
+	defer C.free(unsafe.Pointer(c2))
 	C.draw_chart(cr, width, height, first, C.int(len(st.first)), second, C.int(len(st.second)),
 		C.double(st.max),
 		C.double(st.firstColor[0]), C.double(st.firstColor[1]), C.double(st.firstColor[2]),
 		C.double(st.secondColor[0]), C.double(st.secondColor[1]), C.double(st.secondColor[2]),
 		C.double(st.gridColor[0]), C.double(st.gridColor[1]), C.double(st.gridColor[2]),
-		cBool(st.filled))
+		cBool(st.filled),
+		C.int(hover), c1, c2,
+		C.double(st.textColor[0]), C.double(st.textColor[1]), C.double(st.textColor[2]),
+		C.double(st.surfaceColor[0]), C.double(st.surfaceColor[1]), C.double(st.surfaceColor[2]))
+}
+
+// chartIndexAt maps a pointer x coordinate to the nearest sample index.
+func chartIndexAt(x, width float64, n int) int {
+	if n <= 0 {
+		return -1
+	}
+	if n == 1 {
+		return 0
+	}
+	const pad = 14.0
+	plotW := width - 2*pad
+	if plotW <= 0 || x < pad-8 || x > width-pad+8 {
+		return -1
+	}
+	idx := int(math.Round((x - pad) / plotW * float64(n-1)))
+	if idx < 0 {
+		idx = 0
+	}
+	if idx >= n {
+		idx = n - 1
+	}
+	return idx
+}
+
+//export goChartMotion
+func goChartMotion(data unsafe.Pointer, x, y C.double, width, height C.int) {
+	st := chartStates[data]
+	if st == nil {
+		return
+	}
+	idx := chartIndexAt(float64(x), float64(width), len(st.first))
+	if float64(y) < 0 || float64(y) > float64(height) {
+		idx = -1
+	}
+	if idx != st.hover {
+		st.hover = idx
+		C.queue_redraw_widget((*C.GtkWidget)(data))
+	}
+}
+
+//export goChartLeave
+func goChartLeave(data unsafe.Pointer) {
+	st := chartStates[data]
+	if st == nil || st.hover == -1 {
+		return
+	}
+	st.hover = -1
+	C.queue_redraw_widget((*C.GtkWidget)(data))
+}
+
+//export goChartClick
+func goChartClick(data unsafe.Pointer, x, y C.double) {
+	st := chartStates[data]
+	if st == nil {
+		return
+	}
+	idx := st.hover
+	if idx < 0 {
+		return
+	}
+	if st.pinned == idx {
+		st.pinned = -1
+	} else {
+		st.pinned = idx
+	}
+	C.queue_redraw_widget((*C.GtkWidget)(data))
 }
 
 // TimeoutAdd runs f every ms milliseconds until f returns false. Only one
@@ -717,6 +1035,12 @@ func (e *Entry) SetPlaceholder(text string) {
 	cs := cString(text)
 	defer freeString(cs)
 	C.entry_set_placeholder(e.c(), cs)
+}
+
+// ConnectChanged registers f to run whenever the field text changes.
+func (e *Entry) ConnectChanged(f func()) {
+	changedHandlers[e.p] = f
+	C.connect_entry_changed(e.p, e.p)
 }
 
 // --- CheckButton ---
@@ -1004,7 +1328,59 @@ type chartState struct {
 	max                     float64
 	firstColor, secondColor [3]float64
 	gridColor               [3]float64
+	textColor, surfaceColor [3]float64
 	filled                  bool
+	labels                  []string
+	firstLabel, secondLabel string
+	format                  func(float64) string
+	hover, pinned           int
+}
+
+// activeIndex is the sample shown in the chart callout: hover wins over pin.
+func (st *chartState) activeIndex() int {
+	n := max(len(st.first), len(st.second))
+	if n == 0 {
+		return -1
+	}
+	idx := st.hover
+	if idx < 0 {
+		idx = st.pinned
+	}
+	if idx < 0 || idx >= n {
+		return -1
+	}
+	return idx
+}
+
+// hoverLines builds the two callout lines of the active sample.
+func (st *chartState) hoverLines(idx int) (string, string) {
+	if idx < 0 {
+		return "", ""
+	}
+	label := ""
+	if idx < len(st.labels) {
+		label = st.labels[idx]
+	}
+	format := st.format
+	if format == nil {
+		format = func(v float64) string { return strconv.FormatFloat(v, 'f', 2, 64) }
+	}
+	var parts []string
+	if idx < len(st.first) {
+		name := st.firstLabel
+		if name == "" {
+			name = "1"
+		}
+		parts = append(parts, name+": "+format(st.first[idx]))
+	}
+	if idx < len(st.second) {
+		name := st.secondLabel
+		if name == "" {
+			name = "2"
+		}
+		parts = append(parts, name+": "+format(st.second[idx]))
+	}
+	return label, strings.Join(parts, " · ")
 }
 
 // Chart wraps a GtkDrawingArea that draws one or two series with Cairo.
@@ -1020,11 +1396,15 @@ func NewChart(height int, filled bool) *Chart {
 	w := C.new_chart_widget(C.int(height))
 	ptr := unsafe.Pointer(w)
 	st := &chartState{
-		firstColor:  [3]float64{0.23, 0.51, 0.96},
-		secondColor: [3]float64{0.85, 0.55, 0.1},
-		gridColor:   [3]float64{0.55, 0.6, 0.68},
-		max:         1,
-		filled:      filled,
+		firstColor:   [3]float64{0.23, 0.51, 0.96},
+		secondColor:  [3]float64{0.85, 0.55, 0.1},
+		gridColor:    [3]float64{0.55, 0.6, 0.68},
+		textColor:    [3]float64{0.12, 0.16, 0.22},
+		surfaceColor: [3]float64{1, 1, 1},
+		max:          1,
+		filled:       filled,
+		hover:        -1,
+		pinned:       -1,
 	}
 	chartStates[ptr] = st
 	C.set_chart_draw_data(w, ptr)
@@ -1039,6 +1419,18 @@ func (c *Chart) SetSeries(first, second []float64, max float64) {
 		max = 1
 	}
 	c.state.max = max
+	n := len(c.state.first)
+	if len(c.state.second) > n {
+		n = len(c.state.second)
+	}
+	if n == 0 {
+		c.state.hover, c.state.pinned = -1, -1
+	} else if c.state.pinned >= n {
+		c.state.pinned = n - 1
+	}
+	if c.state.hover >= n {
+		c.state.hover = -1
+	}
 	C.queue_redraw_widget(c.c())
 }
 
@@ -1047,6 +1439,29 @@ func (c *Chart) SetColors(firstHex, secondHex, gridHex string) {
 	c.state.firstColor = parseHexColor(firstHex)
 	c.state.secondColor = parseHexColor(secondHex)
 	c.state.gridColor = parseHexColor(gridHex)
+	C.queue_redraw_widget(c.c())
+}
+
+// SetChrome changes the callout text and background colours.
+func (c *Chart) SetChrome(textHex, surfaceHex string) {
+	c.state.textColor = parseHexColor(textHex)
+	c.state.surfaceColor = parseHexColor(surfaceHex)
+	C.queue_redraw_widget(c.c())
+}
+
+// SetLabels sets the sample labels shown on the first callout line, usually
+// timestamps. Extra or missing labels are ignored safely.
+func (c *Chart) SetLabels(labels []string) {
+	c.state.labels = append([]string(nil), labels...)
+	C.queue_redraw_widget(c.c())
+}
+
+// SetValueFormat sets how hovered values are formatted and the series names
+// shown before them. Hovering guides the pointer and clicking pins the sample.
+func (c *Chart) SetValueFormat(format func(float64) string, firstLabel, secondLabel string) {
+	c.state.format = format
+	c.state.firstLabel = firstLabel
+	c.state.secondLabel = secondLabel
 	C.queue_redraw_widget(c.c())
 }
 
@@ -1082,12 +1497,14 @@ func (d *ColorDot) SetColor(hex string) {
 // --- DonutChart ------------------------------------------------------------
 
 type donutState struct {
-	slices     []float64
-	palette    []string
-	colorsFlat []float64
-	textColor  [3]float64
-	trackColor [3]float64
-	center     string
+	slices      []float64
+	palette     []string
+	colorsFlat  []float64
+	textColor   [3]float64
+	trackColor  [3]float64
+	center      string
+	hover       int
+	hoverLabels []string
 }
 
 // rebuildColors expands palette over the current slices so SetSlices and
@@ -1120,6 +1537,7 @@ func NewDonutChart(size int) *DonutChart {
 	st := &donutState{
 		textColor:  [3]float64{0.2, 0.25, 0.33},
 		trackColor: [3]float64{0.85, 0.88, 0.92},
+		hover:      -1,
 	}
 	donutStates[ptr] = st
 	C.set_donut_draw_data(w, ptr)
@@ -1130,7 +1548,15 @@ func NewDonutChart(size int) *DonutChart {
 func (d *DonutChart) SetSlices(values []float64, center string) {
 	d.state.slices = append([]float64(nil), values...)
 	d.state.center = center
+	d.state.hover = -1
 	d.state.rebuildColors()
+	C.queue_redraw_widget(d.c())
+}
+
+// SetHoverLabels sets the short centre text shown while each slice is
+// hovered. Missing labels leave the default centre text visible.
+func (d *DonutChart) SetHoverLabels(labels []string) {
+	d.state.hoverLabels = append([]string(nil), labels...)
 	C.queue_redraw_widget(d.c())
 }
 

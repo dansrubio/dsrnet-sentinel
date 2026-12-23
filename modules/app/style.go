@@ -261,6 +261,7 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .chart-card { padding: 20px; }
 .error-card { border-color: @danger; }
 .stat-card { padding: 14px 16px; }
+.toolbar { padding: 8px 10px; background: @surface; border: 1px solid @border; border-radius: 12px; }
 .stat-icon { color: @muted; }
 .card-title { font-size: 105%; font-weight: bold; }
 .result-text { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 12px; font-family: monospace; }

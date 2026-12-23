@@ -42,6 +42,8 @@ type app struct {
 
 	statusLabel *gtkui.Label
 	refreshBtn  *gtkui.Button
+	pauseBtn    *gtkui.Button
+	paused      bool
 
 	// Preferences and where they live.
 	prefs     prefs
@@ -73,6 +75,11 @@ type app struct {
 	connBox                                              *gtkui.Box
 	connEmpty                                            *gtkui.Label
 	connRows                                             []connRowW
+	connQuery                                            string
+	procData                                             []domain.Process
+	procErr                                              error
+	procQuery                                            string
+	procSort                                             processSortMode
 	procSummary                                          *gtkui.Label
 	procChart                                            *gtkui.DonutChart
 	procChartCard                                        *gtkui.Box
@@ -85,10 +92,16 @@ type app struct {
 	routeBox                                             *gtkui.Box
 	routeEmpty                                           *gtkui.Label
 	routeRows                                            []routeRowW
+	routeData                                            []domain.Route
+	routeErr                                             error
+	routeQuery                                           string
 	neighborSummary                                      *gtkui.Label
 	neighborBox                                          *gtkui.Box
 	neighborEmpty                                        *gtkui.Label
 	neighborRows                                         []neighborRowW
+	neighborData                                         []domain.Neighbor
+	neighborErr                                          error
+	neighborQuery                                        string
 	pingBox                                              *gtkui.Box
 	pingEmpty                                            *gtkui.Label
 	pingRows                                             []pingRowW
@@ -96,12 +109,18 @@ type app struct {
 	devEmpty                                             *gtkui.Label
 	devNote                                              *gtkui.Label
 	devRows                                              []*deviceRowW
+	devSnapshot                                          dashboard.Snapshot
+	devNow                                               time.Time
+	devQuery                                             string
 	usoDayRx, usoDayTx, usoMonthRx, usoMonthTx           valueRow
 	usoProjRx, usoProjTx                                 valueRow
 	evSummary                                            *gtkui.Label
 	evBox                                                *gtkui.Box
 	evEmpty                                              *gtkui.Label
 	evRows                                               []eventRowW
+	evData                                               []dashboard.EventRow
+	evOpen, ev24h                                        int64
+	evQuery                                              string
 
 	// Live packet capture and PCAP pages.
 	captureCancel     context.CancelFunc
@@ -122,9 +141,15 @@ type app struct {
 	pktEmpty          *gtkui.Label
 	pktRows           []packetRowW
 	protoSummary      *gtkui.Label
+	protoChart        *gtkui.DonutChart
+	protoChartCard    *gtkui.Box
+	protoLegendBox    *gtkui.Box
+	protoLegendRows   []processLegendRowW
 	protoBox          *gtkui.Box
 	protoEmpty        *gtkui.Label
 	protoRows         []protoRowW
+	protoQuery        string
+	pktQuery          string
 	pcapSummary       *gtkui.Label
 	pcapEntry         *gtkui.Entry
 	pcapStatus        *gtkui.Label
@@ -153,6 +178,7 @@ type app struct {
 	wifiIfaceNames                             []string
 	wifiConnected                              map[string]struct{}
 	wifiNetworks                               []domain.WifiNetwork
+	wifiQuery                                  string
 	wifiScanHint                               string
 	wifiScanHintBad                            bool
 	wifiScanning                               bool
@@ -278,6 +304,13 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 		a.refresh()
 	})
 	header.PackStart(a.refreshBtn)
+	a.pauseBtn = gtkui.NewButton()
+	a.pauseBtn.ConnectClicked(func() {
+		a.paused = !a.paused
+		a.updatePauseButton()
+	})
+	header.PackStart(a.pauseBtn)
+	a.updatePauseButton()
 	a.statusLabel = newLabel("", "dim")
 	header.PackEnd(a.statusLabel)
 	win.SetTitlebar(header)
@@ -328,6 +361,7 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 // at start and again when the language changes.
 func (a *app) buildContent() {
 	a.refreshBtn.SetTooltipText(a.tr("header.refresh"))
+	a.updatePauseButton()
 	a.stopDiagnostics()
 	a.stopWifiScan()
 	a.stopCapture()
@@ -337,6 +371,7 @@ func (a *app) buildContent() {
 	a.ifaceRows, a.pingRows, a.connRows, a.procRows, a.routeRows, a.neighborRows, a.devRows, a.evRows =
 		nil, nil, nil, nil, nil, nil, nil, nil
 	a.procChart, a.procChartCard, a.procLegendBox, a.procLegendRows = nil, nil, nil, nil
+	a.procData, a.procErr = nil, nil
 	a.statsStatus, a.statsChart, a.statsChartEmpty, a.statsChartMeta, a.statsReloadBtn = nil, nil, nil, nil, nil
 	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty = nil, nil, nil
 	a.statsPeaksBox, a.statsPeaksEmpty = nil, nil
@@ -364,6 +399,7 @@ func (a *app) buildContent() {
 	a.captureIfaceDrop, a.captureIfaceSlot, a.captureStartBtn, a.captureStopBtn = nil, nil, nil, nil
 	a.captureStatus, a.captureSummary, a.pktBox, a.pktEmpty = nil, nil, nil, nil
 	a.protoSummary, a.protoBox, a.protoEmpty = nil, nil, nil
+	a.protoChart, a.protoChartCard, a.protoLegendBox, a.protoLegendRows = nil, nil, nil, nil
 	a.pcapSummary, a.pcapEntry, a.pcapStatus = nil, nil, nil
 	a.captureIfaceNames = nil
 	a.avatarSlot, a.avatarChild = nil, nil
@@ -468,6 +504,7 @@ func (a *app) applyTheme() {
 	first, second, grid := chartPalette(a.theme)
 	for _, c := range a.charts {
 		c.SetColors(first, second, grid)
+		c.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
 	}
 	colors := donutPalette(a.theme)
 	if a.procChart != nil {
@@ -476,6 +513,28 @@ func (a *app) applyTheme() {
 	for i, row := range a.procLegendRows {
 		row.dot.SetColor(colors[i%len(colors)])
 	}
+	if a.protoChart != nil {
+		a.protoChart.SetColors(colors, a.theme.Colors["text"], a.theme.Colors["border"])
+	}
+	for i, row := range a.protoLegendRows {
+		row.dot.SetColor(colors[i%len(colors)])
+	}
+}
+
+// updatePauseButton refreshes the pause/resume label, icon and tooltip.
+func (a *app) updatePauseButton() {
+	if a.pauseBtn == nil {
+		return
+	}
+	icon, label, tip := "media-playback-pause-symbolic", a.tr("header.pause"), a.tr("header.pauseTip")
+	if a.paused {
+		icon, label, tip = "media-playback-start-symbolic", a.tr("header.resume"), a.tr("header.resumeTip")
+	}
+	content := gtkui.NewBox(false, 6)
+	content.Append(gtkui.NewImageFromIconName(icon))
+	content.Append(gtkui.NewLabel(label))
+	a.pauseBtn.SetChild(content)
+	a.pauseBtn.SetTooltipText(tip)
 }
 
 // tick is the single central timer callback: it reloads the data every
@@ -486,7 +545,7 @@ func (a *app) tick() {
 	}
 	a.tickCount++
 	a.drainCapture()
-	if !a.prefs.AutoRefresh {
+	if a.paused || !a.prefs.AutoRefresh {
 		return
 	}
 	minimized := a.win != nil && a.win.IsMinimized()

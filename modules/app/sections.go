@@ -11,6 +11,7 @@ import (
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
 	"github.com/dansrubio/dsrnet-sentinel/modules/dashboard"
+	"github.com/dansrubio/dsrnet-sentinel/modules/domain"
 )
 
 // maxConnectionRows caps how many sockets are rendered; the summary says when
@@ -111,6 +112,7 @@ func (a *app) newChart(height int) *gtkui.Chart {
 	chart := gtkui.NewChart(height, true)
 	first, second, grid := chartPalette(a.theme)
 	chart.SetColors(first, second, grid)
+	chart.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
 	a.charts = append(a.charts, chart)
 	return chart
 }
@@ -158,6 +160,7 @@ func (a *app) addTrafficChart(box *gtkui.Box, titleKey, subKey string) trafficCh
 	block.AddCSSClass("chart-card")
 	block.SetVExpand(true)
 	block.Append(newWrapLabel(a.tr(subKey), "dim"))
+	block.Append(newWrapLabel(a.tr("chart.hint"), "dim"))
 
 	body := gtkui.NewBox(false, 20)
 	body.SetVExpand(true)
@@ -174,6 +177,8 @@ func (a *app) addTrafficChart(box *gtkui.Box, titleKey, subKey string) trafficCh
 	right.SetHExpand(true)
 	right.SetVExpand(true)
 	chart := a.newChart(220)
+	chart.SetValueFormat(dashboard.FormatRate,
+		"↓ "+a.tr("chart.legendRx"), "↑ "+a.tr("chart.legendTx"))
 	chart.SetVisible(false)
 	right.Append(chart)
 	empty := newWrapLabel(a.tr("chart.empty"), "dim")
@@ -203,9 +208,11 @@ func (a *app) updateTrafficChart(c trafficChartW, history []dashboard.TrafficPoi
 	}
 	rx := make([]float64, len(history))
 	tx := make([]float64, len(history))
+	labels := make([]string, len(history))
 	var max, peakRx, peakTx float64
 	for i, p := range history {
 		rx[i], tx[i] = p.RxRate, p.TxRate
+		labels[i] = clockLabel(p.At)
 		if p.RxRate > peakRx {
 			peakRx = p.RxRate
 		}
@@ -219,6 +226,7 @@ func (a *app) updateTrafficChart(c trafficChartW, history []dashboard.TrafficPoi
 			max = p.TxRate
 		}
 	}
+	c.chart.SetLabels(labels)
 	c.chart.SetSeries(rx, tx, max)
 	c.chart.SetVisible(true)
 	c.empty.SetVisible(false)
@@ -243,6 +251,7 @@ func (a *app) addLatencyChart(box *gtkui.Box) latencyChartW {
 	block.AddCSSClass("chart-card")
 	block.SetVExpand(true)
 	block.Append(newWrapLabel(a.tr("chart.latencySub"), "dim"))
+	block.Append(newWrapLabel(a.tr("chart.hint"), "dim"))
 
 	body := gtkui.NewBox(false, 20)
 	body.SetVExpand(true)
@@ -256,6 +265,9 @@ func (a *app) addLatencyChart(box *gtkui.Box) latencyChartW {
 	right.SetHExpand(true)
 	right.SetVExpand(true)
 	chart := a.newChart(180)
+	l := a.prefs.Language
+	chart.SetValueFormat(func(v float64) string { return l.decimal(v) + " ms" },
+		a.tr("chart.legendLatency"), "")
 	chart.SetVisible(false)
 	right.Append(chart)
 	empty := newWrapLabel(a.tr("chart.empty"), "dim")
@@ -283,13 +295,16 @@ func (a *app) updateLatencyChart(c latencyChartW, history []dashboard.LatencyPoi
 		return
 	}
 	values := make([]float64, len(history))
+	labels := make([]string, len(history))
 	max := 0.0
 	for i, p := range history {
 		values[i] = p.RTTMS
+		labels[i] = clockLabel(p.At)
 		if p.RTTMS > max {
 			max = p.RTTMS
 		}
 	}
+	c.chart.SetLabels(labels)
 	c.chart.SetSeries(values, nil, max)
 	c.chart.SetVisible(true)
 	c.empty.SetVisible(false)
@@ -496,17 +511,6 @@ func (a *app) buildResumen() *gtkui.Box {
 	a.resErrorCard.SetVisible(false)
 	box.Append(a.resErrorCard)
 
-	ips := titledCard(a.tr("overview.ips"))
-	a.ipFlow = gtkui.NewFlowBox()
-	ips.Append(a.ipFlow)
-	a.ipEmpty = newWrapLabel(a.tr("overview.ipsEmpty"), "dim")
-	ips.Append(a.ipEmpty)
-	a.copyNote = newWrapLabel(a.tr("overview.ipsHint"), "dim")
-	ips.Append(a.copyNote)
-	box.Append(ips)
-
-	a.resChart = a.addTrafficChart(box, "chart.trafficTitle", "chart.trafficSub")
-
 	stats := cardRow()
 	a.resIfaces = a.addStat(stats, a.tr("overview.interfaces"), "network-wired-symbolic")
 	a.resDevices = a.addStat(stats, a.tr("overview.devices"), "computer-symbolic")
@@ -517,6 +521,17 @@ func (a *app) buildResumen() *gtkui.Box {
 	a.resDayRx = a.addStat(today, "↓ "+a.tr("overview.dayRx"), "go-down-symbolic")
 	a.resDayTx = a.addStat(today, "↑ "+a.tr("overview.dayTx"), "go-up-symbolic")
 	box.Append(today)
+
+	a.resChart = a.addTrafficChart(box, "chart.trafficTitle", "chart.trafficSub")
+
+	ips := titledCard(a.tr("overview.ips"))
+	a.ipFlow = gtkui.NewFlowBox()
+	ips.Append(a.ipFlow)
+	a.ipEmpty = newWrapLabel(a.tr("overview.ipsEmpty"), "dim")
+	ips.Append(a.ipEmpty)
+	a.copyNote = newWrapLabel(a.tr("overview.ipsHint"), "dim")
+	ips.Append(a.copyNote)
+	box.Append(ips)
 	return box
 }
 
@@ -577,13 +592,13 @@ func (a *app) buildRed() *gtkui.Box {
 	a.ifaceEmpty = newWrapLabel(a.tr("network.ifaceEmpty"), "dim")
 	box.Append(a.ifaceEmpty)
 
+	a.pingChart = a.addLatencyChart(box)
+
 	box.Append(newLabel(a.tr("network.ping"), "section-title"))
 	a.pingBox = gtkui.NewBox(true, 10)
 	box.Append(a.pingBox)
 	a.pingEmpty = newWrapLabel(a.tr("network.pingEmpty"), "dim")
 	box.Append(a.pingEmpty)
-
-	a.pingChart = a.addLatencyChart(box)
 	return box
 }
 
@@ -667,10 +682,18 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 type connRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 func (a *app) buildConnections() *gtkui.Box {
 	box := a.page("connections")
+	entry := a.searchEntry(a.connQuery, func(q string) {
+		a.connQuery = q
+		a.renderConnections()
+	})
+	box.Append(searchToolbar(entry))
 	a.connSummary = newLabel("", "card-title")
 	box.Append(a.connSummary)
 	a.connBox = gtkui.NewBox(true, 10)
@@ -680,10 +703,18 @@ func (a *app) buildConnections() *gtkui.Box {
 	return box
 }
 
-func newConnRow() connRowW {
+func (a *app) newConnRow(idx int) connRowW {
 	root := card()
 	row := connRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.connRows[idx].copyTitle },
+		func() string { return a.connRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	return row
 }
@@ -691,47 +722,90 @@ func newConnRow() connRowW {
 // updateConnections renders the live sockets already collected off the GTK
 // thread. A read failure is explained in the empty state instead of failing
 // the rest of the refresh.
+// newPlainConnRow builds a socket card without the copy chip, used by the
+// Security page where rows are rebuilt from a separate report.
+func newPlainConnRow() connRowW {
+	root := card()
+	row := connRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
+	root.Append(row.title)
+	root.Append(row.detail)
+	return row
+}
+
 func (a *app) updateConnections(live liveSnapshot) {
-	conns, err := live.conns, live.connErr
-	if err != nil {
+	a.conns, a.connErr = live.conns, live.connErr
+	if live.connErr != nil {
 		a.conns = nil
-		a.connErr = err
+	}
+	a.renderConnections()
+}
+
+// connText is one rendered socket row before it is bound to widgets.
+type connText struct {
+	title, detail string
+}
+
+// renderConnections applies the search query to the cached socket snapshot.
+func (a *app) renderConnections() {
+	if a.connSummary == nil {
+		return
+	}
+	if a.connErr != nil {
 		a.connSummary.SetText("")
 		for _, row := range a.connRows {
 			row.root.SetVisible(false)
 		}
-		a.connEmpty.SetText(a.tr("connections.error", err.Error()))
+		a.connEmpty.SetText(a.tr("connections.error", a.connErr.Error()))
 		a.connEmpty.SetVisible(true)
 		return
 	}
-	a.conns = conns
-	a.connErr = nil
 	l := a.prefs.Language
-	shown := len(conns)
+	all := make([]connText, 0, len(a.conns))
+	filtered := make([]connText, 0, len(a.conns))
+	for _, c := range a.conns {
+		t := connText{title: l.connectionTitle(c), detail: l.connectionDetail(c)}
+		all = append(all, t)
+		if matchesQuery(a.connQuery, t.title, t.detail, c.Process, c.Protocol, c.State) {
+			filtered = append(filtered, t)
+		}
+	}
+	shown := len(filtered)
 	if shown > maxConnectionRows {
 		shown = maxConnectionRows
 	}
-	summary := a.tr("connections.summary", len(conns))
-	if shown < len(conns) {
+	summary := a.tr("connections.summary", len(all))
+	if strings.TrimSpace(a.connQuery) != "" {
+		summary = a.filteredSummary(summary, len(filtered), len(all))
+	}
+	if shown < len(filtered) {
 		summary = joinNonEmpty(" · ", summary, a.tr("connections.truncated", maxConnectionRows))
 	}
 	a.connSummary.SetText(summary)
 	for i := 0; i < shown; i++ {
 		for i >= len(a.connRows) {
-			row := newConnRow()
-			a.connRows = append(a.connRows, row)
-			a.connBox.Append(row.root)
+			a.connRows = append(a.connRows, a.newConnRow(i))
+			a.connBox.Append(a.connRows[i].root)
 		}
-		row := a.connRows[i]
+		row := &a.connRows[i]
 		row.root.SetVisible(true)
-		row.title.SetText(l.connectionTitle(conns[i]))
-		row.detail.SetText(l.connectionDetail(conns[i]))
+		row.copyTitle = filtered[i].title
+		row.copyText = joinNonEmpty("\n", filtered[i].title, filtered[i].detail)
+		row.title.SetText(filtered[i].title)
+		row.detail.SetText(filtered[i].detail)
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", filtered[i].title))
 	}
 	for _, row := range a.connRows[shown:] {
 		row.root.SetVisible(false)
 	}
-	a.connEmpty.SetText(a.tr("connections.empty"))
-	a.connEmpty.SetVisible(len(conns) == 0)
+	if len(all) == 0 {
+		a.connEmpty.SetText(a.tr("connections.empty"))
+		a.connEmpty.SetVisible(true)
+	} else if shown == 0 {
+		a.connEmpty.SetText(a.noMatchesText(a.connQuery))
+		a.connEmpty.SetVisible(true)
+	} else {
+		a.connEmpty.SetVisible(false)
+	}
 }
 
 // --- Procesos ---------------------------------------------------------------
@@ -740,6 +814,9 @@ type processRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
 	mem           *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 type processLegendRowW struct {
@@ -762,8 +839,8 @@ func newProcessLegendRow() processLegendRowW {
 	return processLegendRowW{root: root, dot: dot, name: name, value: value}
 }
 
-// buildProcesses creates the memory donut chart with its legend, followed by
-// the detailed list of processes.
+// buildProcesses creates the memory donut chart with its legend, the search
+// and sort toolbar, and the detailed list of processes.
 func (a *app) buildProcesses() *gtkui.Box {
 	box := a.page("processes")
 	a.procChartCard = titledCard(a.tr("processes.chartTitle"))
@@ -780,6 +857,35 @@ func (a *app) buildProcesses() *gtkui.Box {
 	a.procChartCard.SetVisible(false)
 	box.Append(a.procChartCard)
 
+	labels := make([]string, len(processSortChoices))
+	selected := 0
+	for i, mode := range processSortChoices {
+		switch mode {
+		case processSortCPU:
+			labels[i] = a.tr("processes.sortCPU")
+		case processSortName:
+			labels[i] = a.tr("processes.sortName")
+		default:
+			labels[i] = a.tr("processes.sortMemory")
+		}
+		if mode == a.procSort {
+			selected = i
+		}
+	}
+	sortBox, _ := segmented(labels, selected, func(i int) {
+		a.procSort = processSortChoices[i]
+		a.renderProcesses()
+	})
+	toolbar := searchToolbar(
+		a.searchEntry(a.procQuery, func(q string) {
+			a.procQuery = q
+			a.renderProcesses()
+		}),
+		newLabel(a.tr("processes.sort"), "dim"),
+		sortBox,
+	)
+	box.Append(toolbar)
+
 	a.procSummary = newLabel("", "card-title")
 	box.Append(a.procSummary)
 	a.procBox = gtkui.NewBox(true, 10)
@@ -789,17 +895,22 @@ func (a *app) buildProcesses() *gtkui.Box {
 	return box
 }
 
-func newProcessRow() processRowW {
+func (a *app) newProcessRow(idx int) processRowW {
 	root := card()
-	head := gtkui.NewBox(false, 12)
+	head := gtkui.NewBox(false, 10)
 	title := newLabel("", "row-title")
 	title.SetHExpand(true)
 	mem := newLabel("", "accent")
 	mem.SetXAlign(1)
+	copyBtn := a.newCopyChip(
+		func() string { return a.procRows[idx].copyTitle },
+		func() string { return a.procRows[idx].copyText },
+	)
 	head.Append(title)
 	head.Append(mem)
+	head.Append(copyBtn)
 	row := processRowW{
-		root: root, title: title, mem: mem,
+		root: root, title: title, mem: mem, copyBtn: copyBtn,
 		detail: newWrapLabel("", "dim"),
 	}
 	root.Append(head)
@@ -807,38 +918,40 @@ func newProcessRow() processRowW {
 	return row
 }
 
-// updateProcesses renders the live processes already collected off the GTK
-// thread. A read failure is explained in the empty state instead of failing
-// the rest of the refresh.
+// updateProcesses stores the live processes already collected off the GTK
+// thread and re-renders the page with the current filter and sort order.
 func (a *app) updateProcesses(live liveSnapshot) {
-	procs, err := live.procs, live.procErr
-	if err != nil {
+	a.procData, a.procErr = live.procs, live.procErr
+	a.renderProcesses()
+}
+
+// renderProcesses redraws the process chart, legend and filtered list without
+// reading /proc again, so search and sort changes are instant.
+func (a *app) renderProcesses() {
+	if a.procSummary == nil {
+		return
+	}
+	if a.procErr != nil {
 		a.procSummary.SetText("")
 		a.procChartCard.SetVisible(false)
 		for _, row := range a.procRows {
 			row.root.SetVisible(false)
 		}
-		a.procEmpty.SetText(a.tr("processes.error", err.Error()))
+		a.procEmpty.SetText(a.tr("processes.error", a.procErr.Error()))
 		a.procEmpty.SetVisible(true)
 		return
 	}
 	l := a.prefs.Language
-	shown := len(procs)
-	if shown > maxProcessRows {
-		shown = maxProcessRows
-	}
-	summary := a.tr("processes.summary", len(procs))
-	if shown < len(procs) {
-		summary = joinNonEmpty(" · ", summary, a.tr("processes.truncated", maxProcessRows))
-	}
-	a.procSummary.SetText(summary)
+	procs := a.procData
 
 	slices, total := processChartData(procs, maxProcessSlices)
 	a.procChartCard.SetVisible(len(slices) > 0)
 	values := make([]float64, len(slices))
+	hover := make([]string, len(slices))
 	donutColors := donutPalette(a.theme)
 	for i, sl := range slices {
 		values[i] = float64(sl.RSS)
+		hover[i] = l.decimal(sl.Share) + " %"
 		for i >= len(a.procLegendRows) {
 			row := newProcessLegendRow()
 			a.procLegendRows = append(a.procLegendRows, row)
@@ -859,26 +972,66 @@ func (a *app) updateProcesses(live liveSnapshot) {
 		row.root.SetVisible(false)
 	}
 	if len(slices) > 0 {
+		a.procChart.SetHoverLabels(hover)
 		a.procChart.SetSlices(values, dashboard.FormatBytes(total))
 	}
 
+	filtered := make([]domain.Process, 0, len(procs))
+	for _, p := range procs {
+		title := l.processTitle(p)
+		mem := dashboard.FormatBytes(p.RSSBytes)
+		detail := l.processDetail(p)
+		if matchesQuery(a.procQuery, title, detail, mem, p.Name) {
+			filtered = append(filtered, p)
+		}
+	}
+	sorted := sortProcesses(filtered, a.procSort)
+	shown := len(sorted)
+	if shown > maxProcessRows {
+		shown = maxProcessRows
+	}
+	summary := a.tr("processes.summary", len(procs))
+	if strings.TrimSpace(a.procQuery) != "" {
+		summary = joinNonEmpty(" · ", summary, a.tr("list.filtered", len(filtered), len(procs)))
+	}
+	if shown < len(sorted) {
+		summary = joinNonEmpty(" · ", summary, a.tr("processes.truncated", maxProcessRows))
+	}
+	a.procSummary.SetText(summary)
+
 	for i := 0; i < shown; i++ {
 		for i >= len(a.procRows) {
-			row := newProcessRow()
+			idx := len(a.procRows)
+			row := a.newProcessRow(idx)
 			a.procRows = append(a.procRows, row)
 			a.procBox.Append(row.root)
 		}
 		row := a.procRows[i]
+		p := sorted[i]
+		title := l.processTitle(p)
+		mem := dashboard.FormatBytes(p.RSSBytes)
+		detail := l.processDetail(p)
 		row.root.SetVisible(true)
-		row.title.SetText(l.processTitle(procs[i]))
-		row.mem.SetText(dashboard.FormatBytes(procs[i].RSSBytes))
-		row.detail.SetText(l.processDetail(procs[i]))
+		row.title.SetText(title)
+		row.mem.SetText(mem)
+		row.detail.SetText(detail)
+		row.copyTitle = title
+		row.copyText = joinNonEmpty(" · ", title, mem, detail)
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", title))
 	}
 	for _, row := range a.procRows[shown:] {
 		row.root.SetVisible(false)
 	}
-	a.procEmpty.SetText(a.tr("processes.empty"))
-	a.procEmpty.SetVisible(len(procs) == 0)
+	switch {
+	case len(procs) == 0:
+		a.procEmpty.SetText(a.tr("processes.empty"))
+		a.procEmpty.SetVisible(true)
+	case len(sorted) == 0:
+		a.procEmpty.SetText(a.noMatchesText(a.procQuery))
+		a.procEmpty.SetVisible(true)
+	default:
+		a.procEmpty.SetVisible(false)
+	}
 }
 
 // --- Rutas ------------------------------------------------------------------
@@ -886,10 +1039,18 @@ func (a *app) updateProcesses(live liveSnapshot) {
 type routeRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 func (a *app) buildRoutes() *gtkui.Box {
 	box := a.page("routes")
+	entry := a.searchEntry(a.routeQuery, func(q string) {
+		a.routeQuery = q
+		a.renderRoutes()
+	})
+	box.Append(searchToolbar(entry))
 	a.routeSummary = newLabel("", "card-title")
 	box.Append(a.routeSummary)
 	a.routeBox = gtkui.NewBox(true, 10)
@@ -899,30 +1060,64 @@ func (a *app) buildRoutes() *gtkui.Box {
 	return box
 }
 
-func newRouteRow() routeRowW {
+func (a *app) newRouteRow(idx int) routeRowW {
 	root := card()
 	row := routeRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.routeRows[idx].copyTitle },
+		func() string { return a.routeRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	return row
 }
 
-// updateRoutes renders the live IPv4/IPv6 routing tables already collected
-// off the GTK thread. A read failure is explained in the empty state instead
-// of failing the rest of the refresh.
+// updateRoutes stores the live IPv4/IPv6 routing tables already collected
+// off the GTK thread and renders them. A read failure is explained in the
+// empty state instead of failing the rest of the refresh.
 func (a *app) updateRoutes(live liveSnapshot) {
-	routes, err := live.routes, live.routeErr
-	if err != nil {
+	a.routeData, a.routeErr = live.routes, live.routeErr
+	if live.routeErr != nil {
+		a.routeData = nil
+	}
+	a.renderRoutes()
+}
+
+// routeText is one rendered route row before it is bound to widgets.
+type routeText struct {
+	title, detail string
+}
+
+// renderRoutes applies the search query to the cached routing table.
+func (a *app) renderRoutes() {
+	if a.routeSummary == nil {
+		return
+	}
+	if a.routeErr != nil {
 		a.routeSummary.SetText("")
 		for _, row := range a.routeRows {
 			row.root.SetVisible(false)
 		}
-		a.routeEmpty.SetText(a.tr("routes.error", err.Error()))
+		a.routeEmpty.SetText(a.tr("routes.error", a.routeErr.Error()))
 		a.routeEmpty.SetVisible(true)
 		return
 	}
 	l := a.prefs.Language
-	shown := len(routes)
+	routes := a.routeData
+	all := make([]routeText, 0, len(routes))
+	filtered := make([]routeText, 0, len(routes))
+	for _, r := range routes {
+		t := routeText{title: l.routeTitle(r), detail: l.routeDetail(r)}
+		all = append(all, t)
+		if matchesQuery(a.routeQuery, t.title, t.detail, r.Gateway, r.Interface) {
+			filtered = append(filtered, t)
+		}
+	}
+	shown := len(filtered)
 	if shown > maxRouteRows {
 		shown = maxRouteRows
 	}
@@ -934,27 +1129,39 @@ func (a *app) updateRoutes(live liveSnapshot) {
 			v6++
 		}
 	}
-	summary := a.tr("routes.summary", len(routes), v4, v6)
-	if shown < len(routes) {
+	summary := a.tr("routes.summary", len(all), v4, v6)
+	if strings.TrimSpace(a.routeQuery) != "" {
+		summary = a.filteredSummary(summary, len(filtered), len(all))
+	}
+	if shown < len(filtered) {
 		summary = joinNonEmpty(" · ", summary, a.tr("routes.truncated", maxRouteRows))
 	}
 	a.routeSummary.SetText(summary)
 	for i := 0; i < shown; i++ {
 		for i >= len(a.routeRows) {
-			row := newRouteRow()
-			a.routeRows = append(a.routeRows, row)
-			a.routeBox.Append(row.root)
+			a.routeRows = append(a.routeRows, a.newRouteRow(i))
+			a.routeBox.Append(a.routeRows[i].root)
 		}
-		row := a.routeRows[i]
+		row := &a.routeRows[i]
 		row.root.SetVisible(true)
-		row.title.SetText(l.routeTitle(routes[i]))
-		row.detail.SetText(l.routeDetail(routes[i]))
+		row.copyTitle = filtered[i].title
+		row.copyText = joinNonEmpty("\n", filtered[i].title, filtered[i].detail)
+		row.title.SetText(filtered[i].title)
+		row.detail.SetText(filtered[i].detail)
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", filtered[i].title))
 	}
 	for _, row := range a.routeRows[shown:] {
 		row.root.SetVisible(false)
 	}
-	a.routeEmpty.SetText(a.tr("routes.empty"))
-	a.routeEmpty.SetVisible(len(routes) == 0)
+	if len(all) == 0 {
+		a.routeEmpty.SetText(a.tr("routes.empty"))
+		a.routeEmpty.SetVisible(true)
+	} else if shown == 0 {
+		a.routeEmpty.SetText(a.noMatchesText(a.routeQuery))
+		a.routeEmpty.SetVisible(true)
+	} else {
+		a.routeEmpty.SetVisible(false)
+	}
 }
 
 // --- Vecinos ----------------------------------------------------------------
@@ -962,10 +1169,18 @@ func (a *app) updateRoutes(live liveSnapshot) {
 type neighborRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 func (a *app) buildNeighbors() *gtkui.Box {
 	box := a.page("neighbors")
+	entry := a.searchEntry(a.neighborQuery, func(q string) {
+		a.neighborQuery = q
+		a.renderNeighbors()
+	})
+	box.Append(searchToolbar(entry))
 	a.neighborSummary = newLabel("", "card-title")
 	box.Append(a.neighborSummary)
 	a.neighborBox = gtkui.NewBox(true, 10)
@@ -975,30 +1190,64 @@ func (a *app) buildNeighbors() *gtkui.Box {
 	return box
 }
 
-func newNeighborRow() neighborRowW {
+func (a *app) newNeighborRow(idx int) neighborRowW {
 	root := card()
 	row := neighborRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.neighborRows[idx].copyTitle },
+		func() string { return a.neighborRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	return row
 }
 
-// updateNeighbors renders the live ARP and IPv6 neighbour cache already
-// collected off the GTK thread. A read failure is explained in the empty
-// state instead of failing the rest of the refresh.
+// updateNeighbors stores the live ARP and IPv6 neighbour cache already
+// collected off the GTK thread and renders it. A read failure is explained
+// in the empty state instead of failing the rest of the refresh.
 func (a *app) updateNeighbors(live liveSnapshot) {
-	neighbors, err := live.neighbors, live.neighborErr
-	if err != nil {
+	a.neighborData, a.neighborErr = live.neighbors, live.neighborErr
+	if live.neighborErr != nil {
+		a.neighborData = nil
+	}
+	a.renderNeighbors()
+}
+
+// neighborText is one rendered neighbour row before it is bound to widgets.
+type neighborText struct {
+	title, detail string
+}
+
+// renderNeighbors applies the search query to the cached neighbour table.
+func (a *app) renderNeighbors() {
+	if a.neighborSummary == nil {
+		return
+	}
+	if a.neighborErr != nil {
 		a.neighborSummary.SetText("")
 		for _, row := range a.neighborRows {
 			row.root.SetVisible(false)
 		}
-		a.neighborEmpty.SetText(a.tr("neighbors.error", err.Error()))
+		a.neighborEmpty.SetText(a.tr("neighbors.error", a.neighborErr.Error()))
 		a.neighborEmpty.SetVisible(true)
 		return
 	}
 	l := a.prefs.Language
-	shown := len(neighbors)
+	neighbors := a.neighborData
+	all := make([]neighborText, 0, len(neighbors))
+	filtered := make([]neighborText, 0, len(neighbors))
+	for _, n := range neighbors {
+		t := neighborText{title: l.neighborTitle(n), detail: l.neighborDetail(n)}
+		all = append(all, t)
+		if matchesQuery(a.neighborQuery, t.title, t.detail, n.IP, n.MAC, n.Interface) {
+			filtered = append(filtered, t)
+		}
+	}
+	shown := len(filtered)
 	if shown > maxNeighborRows {
 		shown = maxNeighborRows
 	}
@@ -1010,27 +1259,39 @@ func (a *app) updateNeighbors(live liveSnapshot) {
 			v6++
 		}
 	}
-	summary := a.tr("neighbors.summary", len(neighbors), v4, v6)
-	if shown < len(neighbors) {
+	summary := a.tr("neighbors.summary", len(all), v4, v6)
+	if strings.TrimSpace(a.neighborQuery) != "" {
+		summary = a.filteredSummary(summary, len(filtered), len(all))
+	}
+	if shown < len(filtered) {
 		summary = joinNonEmpty(" · ", summary, a.tr("neighbors.truncated", maxNeighborRows))
 	}
 	a.neighborSummary.SetText(summary)
 	for i := 0; i < shown; i++ {
 		for i >= len(a.neighborRows) {
-			row := newNeighborRow()
-			a.neighborRows = append(a.neighborRows, row)
-			a.neighborBox.Append(row.root)
+			a.neighborRows = append(a.neighborRows, a.newNeighborRow(i))
+			a.neighborBox.Append(a.neighborRows[i].root)
 		}
-		row := a.neighborRows[i]
+		row := &a.neighborRows[i]
 		row.root.SetVisible(true)
-		row.title.SetText(l.neighborTitle(neighbors[i]))
-		row.detail.SetText(l.neighborDetail(neighbors[i]))
+		row.copyTitle = filtered[i].title
+		row.copyText = joinNonEmpty("\n", filtered[i].title, filtered[i].detail)
+		row.title.SetText(filtered[i].title)
+		row.detail.SetText(filtered[i].detail)
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", filtered[i].title))
 	}
 	for _, row := range a.neighborRows[shown:] {
 		row.root.SetVisible(false)
 	}
-	a.neighborEmpty.SetText(a.tr("neighbors.empty"))
-	a.neighborEmpty.SetVisible(len(neighbors) == 0)
+	if len(all) == 0 {
+		a.neighborEmpty.SetText(a.tr("neighbors.empty"))
+		a.neighborEmpty.SetVisible(true)
+	} else if shown == 0 {
+		a.neighborEmpty.SetText(a.noMatchesText(a.neighborQuery))
+		a.neighborEmpty.SetVisible(true)
+	} else {
+		a.neighborEmpty.SetVisible(false)
+	}
 }
 
 // --- Dispositivos -----------------------------------------------------------
@@ -1048,6 +1309,11 @@ func (a *app) buildDevices() *gtkui.Box {
 	box := a.page("devices")
 	a.devNote = newWrapLabel(a.tr("devices.hint"), "dim")
 	box.Append(a.devNote)
+	entry := a.searchEntry(a.devQuery, func(q string) {
+		a.devQuery = q
+		a.renderDevices()
+	})
+	box.Append(searchToolbar(entry))
 	a.devBox = gtkui.NewBox(true, 10)
 	box.Append(a.devBox)
 	a.devEmpty = newWrapLabel(a.tr("devices.empty"), "dim")
@@ -1082,31 +1348,64 @@ func (a *app) newDeviceRow() *deviceRowW {
 }
 
 func (a *app) updateDevices(snap dashboard.Snapshot, now time.Time) {
-	for i, d := range snap.Devices {
+	a.devSnapshot = snap
+	a.devNow = now
+	a.renderDevices()
+}
+
+// deviceText is one rendered device row before it is bound to widgets.
+type deviceText struct {
+	data               dashboard.DeviceRow
+	iface, title, meta string
+	detail             string
+}
+
+// renderDevices applies the search query to the cached device snapshot.
+func (a *app) renderDevices() {
+	if a.devBox == nil {
+		return
+	}
+	l := a.prefs.Language
+	rows := make([]deviceText, 0, len(a.devSnapshot.Devices))
+	for _, d := range a.devSnapshot.Devices {
+		iface := d.Iface
+		if iface == "" {
+			iface = ifaceForIP(d.IP, a.devSnapshot.Interfaces)
+		}
+		title := l.deviceTitle(d)
+		meta := l.deviceMeta(d)
+		detail := l.deviceDetail(d, iface, a.devNow)
+		if matchesQuery(a.devQuery, title, meta, detail, d.IP, d.MAC, iface) {
+			rows = append(rows, deviceText{data: d, iface: iface, title: title, meta: meta, detail: detail})
+		}
+	}
+	for i, rt := range rows {
 		for i >= len(a.devRows) {
 			row := a.newDeviceRow()
 			a.devRows = append(a.devRows, row)
 			a.devBox.Append(row.root)
 		}
 		row := a.devRows[i]
-		iface := d.Iface
-		if iface == "" {
-			iface = ifaceForIP(d.IP, snap.Interfaces)
-		}
-		title := a.prefs.Language.deviceTitle(d)
-		row.data, row.iface, row.now = d, iface, now
+		row.data, row.iface, row.now = rt.data, rt.iface, a.devNow
 		row.root.SetVisible(true)
-		row.title.SetText(title)
-		meta := a.prefs.Language.deviceMeta(d)
-		row.meta.SetText(meta)
-		row.meta.SetVisible(meta != "")
-		row.detail.SetText(a.prefs.Language.deviceDetail(d, iface, now))
-		row.copyBtn.SetTooltipText(a.tr("devices.copyTooltip", title))
+		row.title.SetText(rt.title)
+		row.meta.SetText(rt.meta)
+		row.meta.SetVisible(rt.meta != "")
+		row.detail.SetText(rt.detail)
+		row.copyBtn.SetTooltipText(a.tr("devices.copyTooltip", rt.title))
 	}
-	for _, row := range a.devRows[len(snap.Devices):] {
+	for _, row := range a.devRows[len(rows):] {
 		row.root.SetVisible(false)
 	}
-	a.devEmpty.SetVisible(len(snap.Devices) == 0)
+	if len(a.devSnapshot.Devices) == 0 {
+		a.devEmpty.SetText(a.tr("devices.empty"))
+		a.devEmpty.SetVisible(true)
+	} else if len(rows) == 0 {
+		a.devEmpty.SetText(a.noMatchesText(a.devQuery))
+		a.devEmpty.SetVisible(true)
+	} else {
+		a.devEmpty.SetVisible(false)
+	}
 }
 
 // copyDevice copies the full data of one device card to the clipboard.
@@ -1123,9 +1422,11 @@ func (a *app) copyDevice(row *deviceRowW) {
 func (a *app) buildUso() *gtkui.Box {
 	box := a.page("traffic")
 	a.usoChart = a.addTrafficChart(box, "chart.trafficTitle", "chart.trafficSub")
-	a.usoDayRx, a.usoDayTx = addUsagePair(box, a.tr("usage.today"))
-	a.usoMonthRx, a.usoMonthTx = addUsagePair(box, a.tr("usage.month"))
-	a.usoProjRx, a.usoProjTx = addUsagePair(box, a.tr("usage.projection"))
+	cards := cardRow()
+	a.usoDayRx, a.usoDayTx = addUsagePair(cards, a.tr("usage.today"))
+	a.usoMonthRx, a.usoMonthTx = addUsagePair(cards, a.tr("usage.month"))
+	a.usoProjRx, a.usoProjTx = addUsagePair(cards, a.tr("usage.projection"))
+	box.Append(cards)
 	box.Append(newWrapLabel(a.tr("usage.note"), "dim"))
 	return box
 }
@@ -1161,10 +1462,18 @@ type eventRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
 	labels        *gtkui.Label
+	copyBtn       *gtkui.Button
+	copyTitle     string
+	copyText      string
 }
 
 func (a *app) buildEventos() *gtkui.Box {
 	box := a.page("events")
+	entry := a.searchEntry(a.evQuery, func(q string) {
+		a.evQuery = q
+		a.renderEventos()
+	})
+	box.Append(searchToolbar(entry))
 	a.evSummary = newLabel("", "card-title")
 	box.Append(a.evSummary)
 	a.evBox = gtkui.NewBox(true, 10)
@@ -1174,13 +1483,21 @@ func (a *app) buildEventos() *gtkui.Box {
 	return box
 }
 
-func newEventRow() eventRowW {
+func (a *app) newEventRow(idx int) eventRowW {
 	root := card()
 	row := eventRowW{
 		root: root, title: newLabel("", "row-title"),
 		detail: newWrapLabel("", ""), labels: newWrapLabel("", "dim"),
 	}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.evRows[idx].copyTitle },
+		func() string { return a.evRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	root.Append(row.labels)
 	return row
@@ -1197,29 +1514,70 @@ func setSeverityClass(w *gtkui.Box, severity string) {
 }
 
 func (a *app) updateEventos(snap dashboard.Snapshot) {
+	a.evData = append([]dashboard.EventRow(nil), snap.Events...)
+	a.evOpen, a.ev24h = snap.EventsOpen, snap.Events24h
+	a.renderEventos()
+}
+
+// eventText is one rendered event row before it is bound to widgets.
+type eventText struct {
+	event                 dashboard.EventRow
+	title, detail, labels string
+}
+
+// renderEventos applies the search query to the cached event list.
+func (a *app) renderEventos() {
+	if a.evSummary == nil {
+		return
+	}
 	l := a.prefs.Language
-	a.evSummary.SetText(a.tr("events.summary", snap.EventsOpen, snap.Events24h))
-	for i, ev := range snap.Events {
-		for i >= len(a.evRows) {
-			row := newEventRow()
-			a.evRows = append(a.evRows, row)
-			a.evBox.Append(row.root)
-		}
-		row := a.evRows[i]
-		row.root.SetVisible(true)
-		setSeverityClass(row.root, ev.Severity)
-		row.title.SetText(l.eventTitle(ev.Type))
+	all := make([]eventText, 0, len(a.evData))
+	filtered := make([]eventText, 0, len(a.evData))
+	for _, ev := range a.evData {
 		state := a.tr("events.closed")
 		if ev.Open {
 			state = a.tr("events.open")
 		}
-		row.detail.SetText(joinNonEmpty(" · ", l.severityTitle(ev.Severity), state,
-			a.tr("events.since", l.dateTime(ev.StartedAt)), a.tr("events.duration", ev.Duration)))
-		row.labels.SetText(ev.Labels)
-		row.labels.SetVisible(ev.Labels != "")
+		title := l.eventTitle(ev.Type)
+		detail := joinNonEmpty(" · ", l.severityTitle(ev.Severity), state,
+			a.tr("events.since", l.dateTime(ev.StartedAt)), a.tr("events.duration", ev.Duration))
+		t := eventText{event: ev, title: title, detail: detail, labels: ev.Labels}
+		all = append(all, t)
+		if matchesQuery(a.evQuery, title, detail, ev.Labels, ev.Severity, ev.Type) {
+			filtered = append(filtered, t)
+		}
 	}
-	for _, row := range a.evRows[len(snap.Events):] {
+	summary := a.tr("events.summary", a.evOpen, a.ev24h)
+	if strings.TrimSpace(a.evQuery) != "" {
+		summary = a.filteredSummary(summary, len(filtered), len(all))
+	}
+	a.evSummary.SetText(summary)
+	for i := 0; i < len(filtered); i++ {
+		for i >= len(a.evRows) {
+			a.evRows = append(a.evRows, a.newEventRow(i))
+			a.evBox.Append(a.evRows[i].root)
+		}
+		row := &a.evRows[i]
+		row.root.SetVisible(true)
+		setSeverityClass(row.root, filtered[i].event.Severity)
+		row.copyTitle = filtered[i].title
+		row.copyText = joinNonEmpty("\n", filtered[i].title, filtered[i].detail, filtered[i].labels)
+		row.title.SetText(filtered[i].title)
+		row.detail.SetText(filtered[i].detail)
+		row.labels.SetText(filtered[i].labels)
+		row.labels.SetVisible(filtered[i].labels != "")
+		row.copyBtn.SetTooltipText(a.tr("row.copyTip", filtered[i].title))
+	}
+	for _, row := range a.evRows[len(filtered):] {
 		row.root.SetVisible(false)
 	}
-	a.evEmpty.SetVisible(len(snap.Events) == 0)
+	if len(all) == 0 {
+		a.evEmpty.SetText(a.tr("events.empty"))
+		a.evEmpty.SetVisible(true)
+	} else if len(filtered) == 0 {
+		a.evEmpty.SetText(a.noMatchesText(a.evQuery))
+		a.evEmpty.SetVisible(true)
+	} else {
+		a.evEmpty.SetVisible(false)
+	}
 }

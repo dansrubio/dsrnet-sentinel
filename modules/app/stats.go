@@ -116,20 +116,25 @@ func (a *app) statsList(box *gtkui.Box, titleKey, emptyKey string,
 // chart, breakdowns, peaks, limits and export controls.
 func (a *app) buildStats() *gtkui.Box {
 	box := a.page("statistics")
+	summaryRow := cardRow()
 	block := func(key string) *gtkui.Label {
 		c := titledCard(a.tr(key))
+		c.AddCSSClass("stat-card")
+		c.SetHExpand(true)
 		value := newWrapLabel("", "")
 		c.Append(value)
-		box.Append(c)
+		summaryRow.Append(c)
 		return value
 	}
 	a.stUsage = block("stats.usage")
 	a.stEvents = block("stats.events")
 	a.stPing = block("stats.ping")
+	box.Append(summaryRow)
 
 	history := titledCard(a.tr("stats.history"))
 	history.AddCSSClass("chart-card")
 	history.Append(newWrapLabel(a.tr("stats.historySub"), "dim"))
+	history.Append(newWrapLabel(a.tr("chart.hint"), "dim"))
 	labels := make([]string, len(statsPresets))
 	for i, p := range statsPresets {
 		labels[i] = a.tr(p.labelKey)
@@ -154,6 +159,9 @@ func (a *app) buildStats() *gtkui.Box {
 	a.statsStatus = newWrapLabel("", "dim")
 	history.Append(a.statsStatus)
 	a.statsChart = a.newChart(200)
+	a.statsChart.SetValueFormat(func(v float64) string {
+		return dashboard.FormatBytes(uint64(v))
+	}, "↓ "+a.tr("chart.legendRx"), "↑ "+a.tr("chart.legendTx"))
 	a.statsChart.SetVisible(false)
 	history.Append(a.statsChart)
 	a.statsChartEmpty = newWrapLabel(a.tr("stats.loading"), "dim")
@@ -162,8 +170,6 @@ func (a *app) buildStats() *gtkui.Box {
 	history.Append(a.statsChartMeta)
 	box.Append(history)
 
-	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty =
-		a.statsList(box, "stats.bucketsTitle", "stats.loading", true)
 	a.statsPeaksBox, a.statsPeaksEmpty =
 		func() (*gtkui.Box, *gtkui.Label) {
 			_, rows, empty := a.statsList(box, "stats.peaksTitle", "stats.loading", false)
@@ -173,6 +179,8 @@ func (a *app) buildStats() *gtkui.Box {
 	a.statsDestSummary, a.statsDestBox, a.statsDestEmpty =
 		a.statsList(box, "stats.destTitle", "stats.loading", true)
 	_, a.statsProtoBox, a.statsProtoEmpty = a.statsList(box, "stats.protoTitle", "stats.loading", false)
+	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty =
+		a.statsList(box, "stats.bucketsTitle", "stats.loading", true)
 	_, a.statsEventBox, a.statsEventEmpty = a.statsList(box, "stats.eventTitle", "stats.loading", false)
 
 	limits := titledCard(a.tr("stats.limitsTitle"))
@@ -382,6 +390,12 @@ func (a *app) renderStatsChart(s stats.Snapshot) {
 			maxBytes = b.TxBytes
 		}
 	}
+	l := a.prefs.Language
+	labels := make([]string, len(s.Buckets))
+	for i, b := range s.Buckets {
+		labels[i] = l.statsBucketStart(s.Granularity, b.Start)
+	}
+	a.statsChart.SetLabels(labels)
 	if maxBytes > 0 {
 		a.statsChart.SetSeries(rx, tx, float64(maxBytes))
 		a.statsChart.SetVisible(true)

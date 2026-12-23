@@ -126,7 +126,7 @@ func (a *app) updateSecurity() {
 	a.secConnSummary.SetText(summary)
 	for i := 0; i < shown; i++ {
 		for i >= len(a.secConnRows) {
-			row := newConnRow()
+			row := newPlainConnRow()
 			a.secConnRows = append(a.secConnRows, row)
 			a.secConnBox.Append(row.root)
 		}

@@ -30,6 +30,14 @@ func (a *app) buildPackets() *gtkui.Box {
 	controls.Append(newWrapLabel(a.tr("packets.privileges"), "dim"))
 	box.Append(controls)
 
+	entry := a.searchEntry(a.pktQuery, func(q string) {
+		a.pktQuery = q
+		a.updatePacketViews()
+	})
+	clearBtn := gtkui.NewButtonWithLabel(a.tr("packets.clear"))
+	clearBtn.ConnectClicked(a.clearBuffer)
+	box.Append(searchToolbar(entry, clearBtn))
+
 	a.captureSummary = newLabel("", "card-title")
 	box.Append(a.captureSummary)
 	a.pktBox = gtkui.NewBox(true, 8)
@@ -43,10 +51,18 @@ func (a *app) buildPackets() *gtkui.Box {
 }
 
 // newPacketRow creates one reusable card of the packet list.
-func newPacketRow() packetRowW {
+func (a *app) newPacketRow(idx int) packetRowW {
 	root := card()
 	row := packetRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 8)
+	row.title.SetHExpand(true)
+	head.Append(row.title)
+	row.copyBtn = a.newCopyChip(
+		func() string { return a.pktRows[idx].copyTitle },
+		func() string { return a.pktRows[idx].copyText },
+	)
+	head.Append(row.copyBtn)
+	root.Append(head)
 	root.Append(row.detail)
 	return row
 }
@@ -55,6 +71,26 @@ func newPacketRow() packetRowW {
 func (a *app) buildProtocols() *gtkui.Box {
 	box := a.page("protocols")
 	box.Append(newWrapLabel(a.tr("protocols.intro"), "dim"))
+	a.protoChartCard = titledCard(a.tr("protocols.chartTitle"))
+	a.protoChartCard.AddCSSClass("chart-card")
+	a.protoChartCard.Append(newWrapLabel(a.tr("protocols.chartSub"), "dim"))
+	chartRow := gtkui.NewBox(false, 22)
+	a.protoChart = gtkui.NewDonutChart(200)
+	colors := donutPalette(a.theme)
+	a.protoChart.SetColors(colors, a.theme.Colors["text"], a.theme.Colors["border"])
+	chartRow.Append(a.protoChart)
+	a.protoLegendBox = gtkui.NewBox(true, 8)
+	a.protoLegendBox.SetHExpand(true)
+	chartRow.Append(a.protoLegendBox)
+	a.protoChartCard.Append(chartRow)
+	a.protoChartCard.SetVisible(false)
+	box.Append(a.protoChartCard)
+
+	entry := a.searchEntry(a.protoQuery, func(q string) {
+		a.protoQuery = q
+		a.updatePacketViews()
+	})
+	box.Append(searchToolbar(entry))
 	a.protoSummary = newLabel("", "card-title")
 	box.Append(a.protoSummary)
 	a.protoBox = gtkui.NewBox(true, 8)

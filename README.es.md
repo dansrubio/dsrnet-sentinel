@@ -17,11 +17,12 @@ sino el motor.
 
 ## Estado
 
-**Fases 0–7 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
-Wi-Fi, seguridad, estadísticas, optimización y estabilidad).** El demonio, el
-CLI y la aplicación de escritorio funcionan con datos reales; la fase 7 añadió
-rutas de memoria acotada, lecturas vivas en segundo plano, guardas de escaneo,
-documentación de permisos y la revisión final de la documentación.
+**Fases 0–8 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
+Wi-Fi, seguridad, estadísticas, optimización y estabilidad, interactividad y
+experiencia de usuario).** El demonio, el CLI y la aplicación de escritorio
+funcionan con datos reales; la fase 8 añadió gráficas interactivas con cursor
+y fijado, barras de búsqueda y ordenación, acciones de copia, pausa del
+refresco y páginas reorganizadas.
 
 ## Qué hace
 
@@ -153,8 +154,15 @@ color dibujado de verdad, respuesta breve al pulsar y transiciones de fundido
 entre paneles. Red, Procesos y Tráfico sustituyen las barras proporcionales
 por valores numéricos claros, y la página de procesos añade una gráfica
 circular de memoria con leyenda al lado y números simples; las gráficas de
-líneas usan curvas suaves. La página Acerca de muestra la foto de perfil de
-GitHub del desarrollador y enlaces con icono y el nombre de la red. La interfaz está en español e inglés y las preferencias se
+líneas usan curvas suaves con relleno corregido y datos interactivos al pasar
+el cursor o fijar con un clic, y las circulares resaltan la porción bajo el
+cursor. Las páginas se reorganizan en torno a los bloques más útiles, con
+buscador en conexiones, procesos, rutas, vecinos, dispositivos, eventos,
+paquetes, protocolos y redes Wi-Fi, ordenación de procesos, botones de copia,
+pausa/reanudar en la cabecera y vaciado del búfer. Protocolos añade una
+gráfica circular de tráfico con leyenda lateral. La página Acerca de muestra
+la foto de perfil de GitHub del desarrollador y enlaces con icono y el nombre
+de la red. La interfaz está en español e inglés y las preferencias se
 guardan en `gui.json` junto a `config.toml`. Los snapshots y las lecturas vivas
 del host (sockets, procesos, rutas, vecinos e interfaces Wi-Fi) se ejecutan
 fuera del hilo GTK y en paralelo con la carga del almacén para que la interfaz

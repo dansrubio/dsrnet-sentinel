@@ -119,7 +119,6 @@ func (a *app) buildSettings() *gtkui.Box {
 		a.savePrefs()
 	})
 	refresh.Append(intervals)
-	box.Append(refresh)
 
 	language := titledCard(a.tr("settings.language"))
 	names := make([]string, len(languages))
@@ -132,7 +131,6 @@ func (a *app) buildSettings() *gtkui.Box {
 	}
 	choices, _ := segmented(names, current, func(i int) { a.setLanguage(languages[i].code) })
 	language.Append(choices)
-	box.Append(language)
 
 	theme := titledCard(a.tr("settings.theme"))
 	baseCurrent := 0
@@ -174,13 +172,10 @@ func (a *app) buildSettings() *gtkui.Box {
 	colorCard.Append(newLabel(a.tr("settings.themeColor"), "dim"))
 	colorCard.Append(paletteBox)
 	theme.Append(colorCard)
-	box.Append(theme)
 
 	source := titledCard(a.tr("settings.source"))
 	infoLine(source, a.tr("settings.database"), a.dbPath)
-	box.Append(source)
-
-	box.Append(newWrapLabel(a.tr("settings.note"), "dim"))
+	note := newWrapLabel(a.tr("settings.note"), "dim")
 
 	reset := gtkui.NewButtonWithLabel(a.tr("reset"))
 	reset.SetHAlignStart()
@@ -195,6 +190,11 @@ func (a *app) buildSettings() *gtkui.Box {
 		a.setTheme(def.Theme)
 		a.savePrefs()
 	})
+	box.Append(theme)
+	box.Append(refresh)
+	box.Append(language)
+	box.Append(source)
+	box.Append(note)
 	box.Append(reset)
 	return box
 }
