@@ -1,5 +1,5 @@
 // modules/app/prefs.go
-// User preferences of the native GUI (language, theme, refresh), stored as gui.json.
+// User preferences of the native GUI (language, theme, refresh, options), stored as gui.json.
 // Used by main.go and the settings pages; depends only on the standard library.
 package main
 
@@ -20,17 +20,25 @@ const prefsFile = "gui.json"
 // defaultRefreshSecs is the data reload interval until the user changes it.
 const defaultRefreshSecs = 1
 
-var refreshChoices = []int{1, 2, 5}
+var refreshChoices = []int{1, 2, 5, 10, 30}
 
 type prefs struct {
-	Language    lang   `json:"language"`
-	Theme       string `json:"theme"`
-	RefreshSecs int    `json:"refresh_seconds"`
-	AutoRefresh bool   `json:"auto_refresh"`
+	Language       lang   `json:"language"`
+	Theme          string `json:"theme"`
+	RefreshSecs    int    `json:"refresh_seconds"`
+	AutoRefresh    bool   `json:"auto_refresh"`
+	Compact        bool   `json:"compact"`
+	ReduceMotion   bool   `json:"reduce_motion"`
+	StartPaused    bool   `json:"start_paused"`
+	ChartFill      bool   `json:"chart_fill"`
+	ExtrasUnlocked bool   `json:"extras_unlocked"`
 }
 
 func defaultPrefs(l lang) prefs {
-	return prefs{Language: l, Theme: defaultThemeID, RefreshSecs: defaultRefreshSecs, AutoRefresh: true}
+	return prefs{
+		Language: l, Theme: defaultThemeID, RefreshSecs: defaultRefreshSecs,
+		AutoRefresh: true, ChartFill: true,
+	}
 }
 
 // loadPrefs reads path over the defaults. A missing file is not an error;
@@ -53,6 +61,9 @@ func loadPrefs(path string, fallback lang) (prefs, error) {
 		p.Language = def.Language
 	}
 	p.Theme = normalizeThemeID(p.Theme)
+	if isExtraThemeID(p.Theme) {
+		p.ExtrasUnlocked = true
+	}
 	if !slices.Contains(refreshChoices, p.RefreshSecs) {
 		p.RefreshSecs = def.RefreshSecs
 	}

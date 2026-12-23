@@ -109,7 +109,7 @@ func newValueRow(kind string) valueRow {
 
 // newChart creates a chart wired to the current light or dark palette.
 func (a *app) newChart(height int) *gtkui.Chart {
-	chart := gtkui.NewChart(height, true)
+	chart := gtkui.NewChart(height, a.prefs.ChartFill)
 	first, second, grid := chartPalette(a.theme)
 	chart.SetColors(first, second, grid)
 	chart.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
@@ -817,6 +817,8 @@ type processRowW struct {
 	copyBtn       *gtkui.Button
 	copyTitle     string
 	copyText      string
+	procName      string
+	procValue     float64
 }
 
 type processLegendRowW struct {
@@ -839,16 +841,35 @@ func newProcessLegendRow() processLegendRowW {
 	return processLegendRowW{root: root, dot: dot, name: name, value: value}
 }
 
-// buildProcesses creates the memory donut chart with its legend, the search
-// and sort toolbar, and the detailed list of processes.
+// buildProcesses creates the interactive usage donut chart with its metric
+// selector and legend, the search and sort toolbar, and the process list.
 func (a *app) buildProcesses() *gtkui.Box {
 	box := a.page("processes")
 	a.procChartCard = titledCard(a.tr("processes.chartTitle"))
 	a.procChartCard.AddCSSClass("chart-card")
 	a.procChartCard.Append(newWrapLabel(a.tr("processes.chartSub"), "dim"))
+
+	metricLabels := make([]string, len(processMetricChoices))
+	metricSelected := 0
+	for i, metric := range processMetricChoices {
+		metricLabels[i] = a.processMetricLabel(metric)
+		if metric == a.procMetric {
+			metricSelected = i
+		}
+	}
+	metricBox, _ := segmented(metricLabels, metricSelected, func(i int) {
+		a.procMetric = processMetricChoices[i]
+		a.renderProcesses()
+	})
+	metricRow := gtkui.NewBox(false, 10)
+	metricRow.Append(newLabel(a.tr("processes.metricLabel"), "dim"))
+	metricRow.Append(metricBox)
+	a.procChartCard.Append(metricRow)
+
 	body := gtkui.NewBox(false, 20)
 	a.procChart = gtkui.NewDonutChart(200)
 	a.procChart.SetColors(donutPalette(a.theme), a.theme.Colors["text"], a.theme.Colors["border"])
+	a.procChart.SetOnHover(func(idx int) { a.highlightProcessSlice(idx) })
 	body.Append(a.procChart)
 	a.procLegendBox = gtkui.NewBox(true, 10)
 	a.procLegendBox.SetHExpand(true)
@@ -863,6 +884,10 @@ func (a *app) buildProcesses() *gtkui.Box {
 		switch mode {
 		case processSortCPU:
 			labels[i] = a.tr("processes.sortCPU")
+		case processSortNet:
+			labels[i] = a.tr("processes.sortNet")
+		case processSortDisk:
+			labels[i] = a.tr("processes.sortDisk")
 		case processSortName:
 			labels[i] = a.tr("processes.sortName")
 		default:
@@ -921,12 +946,25 @@ func (a *app) newProcessRow(idx int) processRowW {
 // updateProcesses stores the live processes already collected off the GTK
 // thread and re-renders the page with the current filter and sort order.
 func (a *app) updateProcesses(live liveSnapshot) {
-	a.procData, a.procErr = live.procs, live.procErr
+	if live.procErr != nil {
+		a.procData, a.procErr = live.procs, live.procErr
+		a.renderProcesses()
+		return
+	}
+	now := time.Now()
+	procs := live.procs
+	if a.procPrevCPU != nil && !a.procPrevAt.IsZero() {
+		procs = applyProcessUsage(procs, a.procPrevCPU, now.Sub(a.procPrevAt))
+	}
+	procs = applyProcessNetwork(procs, live.procNet)
+	a.procPrevCPU = processCPUStates(live.procs)
+	a.procPrevAt = now
+	a.procData, a.procErr = procs, nil
 	a.renderProcesses()
 }
 
 // renderProcesses redraws the process chart, legend and filtered list without
-// reading /proc again, so search and sort changes are instant.
+// reading /proc again, so search, sort and metric changes are instant.
 func (a *app) renderProcesses() {
 	if a.procSummary == nil {
 		return
@@ -936,6 +974,7 @@ func (a *app) renderProcesses() {
 		a.procChartCard.SetVisible(false)
 		for _, row := range a.procRows {
 			row.root.SetVisible(false)
+			row.root.RemoveCSSClass("process-row-highlight")
 		}
 		a.procEmpty.SetText(a.tr("processes.error", a.procErr.Error()))
 		a.procEmpty.SetVisible(true)
@@ -943,14 +982,23 @@ func (a *app) renderProcesses() {
 	}
 	l := a.prefs.Language
 	procs := a.procData
+	metric := a.procMetric
 
-	slices, total := processChartData(procs, maxProcessSlices)
+	slices, total := processChartData(procs, metric, maxProcessSlices)
+	a.procSlices = slices
+	a.procTopNames = make(map[string]bool, len(slices))
+	for _, sl := range slices {
+		if !sl.Other {
+			a.procTopNames[sl.Name] = true
+		}
+	}
+	a.highlightProcessSlice(-1)
 	a.procChartCard.SetVisible(len(slices) > 0)
 	values := make([]float64, len(slices))
 	hover := make([]string, len(slices))
 	donutColors := donutPalette(a.theme)
 	for i, sl := range slices {
-		values[i] = float64(sl.RSS)
+		values[i] = sl.Value
 		hover[i] = l.decimal(sl.Share) + " %"
 		for i >= len(a.procLegendRows) {
 			row := newProcessLegendRow()
@@ -966,14 +1014,15 @@ func (a *app) renderProcesses() {
 		}
 		row.name.SetText(name)
 		row.value.SetText(a.tr("processes.chartValue",
-			dashboard.FormatBytes(sl.RSS), l.decimal(sl.Share)))
+			formatProcessMetric(l, metric, sl.Value), l.decimal(sl.Share)))
 	}
 	for _, row := range a.procLegendRows[len(slices):] {
 		row.root.SetVisible(false)
+		row.root.RemoveCSSClass("legend-hover")
 	}
 	if len(slices) > 0 {
 		a.procChart.SetHoverLabels(hover)
-		a.procChart.SetSlices(values, dashboard.FormatBytes(total))
+		a.procChart.SetSlices(values, formatProcessMetric(l, metric, total))
 	}
 
 	filtered := make([]domain.Process, 0, len(procs))
@@ -1012,15 +1061,20 @@ func (a *app) renderProcesses() {
 		mem := dashboard.FormatBytes(p.RSSBytes)
 		detail := l.processDetail(p)
 		row.root.SetVisible(true)
+		row.root.RemoveCSSClass("process-row-highlight")
 		row.title.SetText(title)
 		row.mem.SetText(mem)
 		row.detail.SetText(detail)
+		row.procName = p.Name
+		row.procValue = processMetricValue(p, metric)
 		row.copyTitle = title
 		row.copyText = joinNonEmpty(" · ", title, mem, detail)
 		row.copyBtn.SetTooltipText(a.tr("row.copyTip", title))
 	}
 	for _, row := range a.procRows[shown:] {
 		row.root.SetVisible(false)
+		row.root.RemoveCSSClass("process-row-highlight")
+		row.procName = ""
 	}
 	switch {
 	case len(procs) == 0:
@@ -1031,6 +1085,37 @@ func (a *app) renderProcesses() {
 		a.procEmpty.SetVisible(true)
 	default:
 		a.procEmpty.SetVisible(false)
+	}
+}
+
+// highlightProcessSlice highlights the legend row and every visible process
+// row matching the hovered donut slice. A negative index clears the highlight.
+func (a *app) highlightProcessSlice(idx int) {
+	for _, row := range a.procRows {
+		row.root.RemoveCSSClass("process-row-highlight")
+	}
+	for _, row := range a.procLegendRows {
+		row.root.RemoveCSSClass("legend-hover")
+	}
+	if idx < 0 || idx >= len(a.procSlices) || idx >= len(a.procLegendRows) {
+		return
+	}
+	sl := a.procSlices[idx]
+	a.procLegendRows[idx].root.AddCSSClass("legend-hover")
+	for i := range a.procRows {
+		row := &a.procRows[i]
+		if row.procName == "" {
+			continue
+		}
+		match := false
+		if sl.Other {
+			match = !a.procTopNames[row.procName] && row.procValue > 0
+		} else {
+			match = row.procName == sl.Name
+		}
+		if match {
+			row.root.AddCSSClass("process-row-highlight")
+		}
 	}
 }
 

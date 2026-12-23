@@ -1,17 +1,21 @@
 // modules/app/style.go
-// The stylesheet of the native GUI: light/dark bases with selectable colour palettes.
-// Used by window.go and sections.go; depends only on the standard library.
+// The stylesheet of the native GUI: five brightness bases, automatic system mode,
+// selectable colour palettes and unlockable extra themes.
+// Used by window.go and sections.go; depends only on the standard library and extra_themes.go.
 package main
 
 import "strings"
 
 // themeSpec is one resolved appearance: its identifier, base, palette, whether
-// it uses the dark GTK preference, and the colours referenced as @name in CSS.
+// it uses the dark GTK preference, whether it is an unlockable extra theme, its
+// optional motif wallpaper and the colours referenced as @name in CSS.
 type themeSpec struct {
 	ID      string
 	Base    string
 	Palette string
 	Dark    bool
+	Extra   bool
+	Motif   string
 	Colors  map[string]string
 }
 
@@ -21,13 +25,16 @@ var themeKeys = [...]string{
 	"rx", "tx",
 }
 
-// themeBases are the two explicit base appearances, in display order.
-var themeBases = []string{"light", "dark"}
+// themeBases are the explicit bases ordered from lightest to darkest.
+var themeBases = []string{"light", "sepia", "gray", "dark", "oled"}
+
+// themeBaseChoices includes the automatic system-following option first.
+var themeBaseChoices = []string{"auto", "light", "sepia", "gray", "dark", "oled"}
 
 // paletteChoices are the accent colour combinations, in display order.
 var paletteChoices = []string{
-	"blue", "teal", "green", "purple", "pink",
-	"red", "orange", "yellow", "gray",
+	"blue", "teal", "cyan", "green", "lime", "yellow", "orange", "coral",
+	"red", "rose", "pink", "magenta", "purple", "violet", "indigo", "gray", "brown",
 }
 
 const (
@@ -36,13 +43,15 @@ const (
 	defaultThemeID      = "light-blue"
 )
 
-// basePalette holds the neutral surface colours of each base theme.
+// basePalette holds the neutral surface colours of each base theme and
+// whether it uses the dark colour variant.
 type basePalette struct {
+	dark   bool
 	colors map[string]string
 }
 
 var basePalettes = map[string]basePalette{
-	"light": {map[string]string{
+	"light": {false, map[string]string{
 		"bg":      "#f5f7fb",
 		"surface": "#ffffff",
 		"sidebar": "#eef2f8",
@@ -54,7 +63,31 @@ var basePalettes = map[string]basePalette{
 		"danger":  "#c62828",
 		"warn":    "#b45309",
 	}},
-	"dark": {map[string]string{
+	"sepia": {false, map[string]string{
+		"bg":      "#f6eedb",
+		"surface": "#fffaf0",
+		"sidebar": "#efe4cb",
+		"border":  "#d8c8a7",
+		"text":    "#3f3423",
+		"muted":   "#7a6a51",
+		"hover":   "#e9dcc0",
+		"good":    "#2f7d52",
+		"danger":  "#b23a2f",
+		"warn":    "#a15c12",
+	}},
+	"gray": {false, map[string]string{
+		"bg":      "#e6e7ea",
+		"surface": "#f7f8fa",
+		"sidebar": "#dadce1",
+		"border":  "#c3c7cf",
+		"text":    "#1f2329",
+		"muted":   "#5b626e",
+		"hover":   "#d6d9e0",
+		"good":    "#237a57",
+		"danger":  "#b83232",
+		"warn":    "#9a5b10",
+	}},
+	"dark": {true, map[string]string{
 		"bg":      "#0f141b",
 		"surface": "#181f2a",
 		"sidebar": "#131922",
@@ -65,6 +98,18 @@ var basePalettes = map[string]basePalette{
 		"good":    "#6fd39a",
 		"danger":  "#f28b82",
 		"warn":    "#f5b85c",
+	}},
+	"oled": {true, map[string]string{
+		"bg":      "#000000",
+		"surface": "#000000",
+		"sidebar": "#000000",
+		"border":  "#202020",
+		"text":    "#f5f5f5",
+		"muted":   "#9a9a9a",
+		"hover":   "#161616",
+		"good":    "#6ee7a0",
+		"danger":  "#ff7b72",
+		"warn":    "#fbbf24",
 	}},
 }
 
@@ -92,32 +137,64 @@ var palettes = map[string]paletteSpec{
 		light: colorPair{"#0f766e", "#ffffff"}, dark: colorPair{"#2dd4bf", "#03201c"},
 		txLight: "#d97706", txDark: "#f5a524",
 	},
+	"cyan": {
+		light: colorPair{"#0e7490", "#ffffff"}, dark: colorPair{"#22d3ee", "#06222b"},
+		txLight: "#d97706", txDark: "#f5a524",
+	},
 	"green": {
 		light: colorPair{"#15803d", "#ffffff"}, dark: colorPair{"#4ade80", "#052e16"},
 		txLight: "#d97706", txDark: "#f5a524",
 	},
-	"purple": {
-		light: colorPair{"#7c3aed", "#ffffff"}, dark: colorPair{"#a78bfa", "#1b1236"},
-		txLight: "#d97706", txDark: "#f5a524",
-	},
-	"pink": {
-		light: colorPair{"#db2777", "#ffffff"}, dark: colorPair{"#f472b6", "#3b0a24"},
-		txLight: "#0e7490", txDark: "#38bdf8",
-	},
-	"red": {
-		light: colorPair{"#dc2626", "#ffffff"}, dark: colorPair{"#f87171", "#360909"},
-		txLight: "#0e7490", txDark: "#38bdf8",
-	},
-	"orange": {
-		light: colorPair{"#c2410c", "#ffffff"}, dark: colorPair{"#fb923c", "#331006"},
+	"lime": {
+		light: colorPair{"#4d7c0f", "#ffffff"}, dark: colorPair{"#a3e635", "#1a2604"},
 		txLight: "#0e7490", txDark: "#38bdf8",
 	},
 	"yellow": {
 		light: colorPair{"#a16207", "#ffffff"}, dark: colorPair{"#facc15", "#231a00"},
 		txLight: "#0e7490", txDark: "#38bdf8",
 	},
+	"orange": {
+		light: colorPair{"#c2410c", "#ffffff"}, dark: colorPair{"#fb923c", "#331006"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"coral": {
+		light: colorPair{"#be4b49", "#ffffff"}, dark: colorPair{"#ff8a80", "#2d0b0a"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"red": {
+		light: colorPair{"#dc2626", "#ffffff"}, dark: colorPair{"#f87171", "#360909"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"rose": {
+		light: colorPair{"#be123c", "#ffffff"}, dark: colorPair{"#fb7185", "#340a16"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"pink": {
+		light: colorPair{"#db2777", "#ffffff"}, dark: colorPair{"#f472b6", "#3b0a24"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"magenta": {
+		light: colorPair{"#a21caf", "#ffffff"}, dark: colorPair{"#e879f9", "#2f0738"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"purple": {
+		light: colorPair{"#7c3aed", "#ffffff"}, dark: colorPair{"#a78bfa", "#1b1236"},
+		txLight: "#d97706", txDark: "#f5a524",
+	},
+	"violet": {
+		light: colorPair{"#6d28d9", "#ffffff"}, dark: colorPair{"#c4b5fd", "#1e163f"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"indigo": {
+		light: colorPair{"#4338ca", "#ffffff"}, dark: colorPair{"#818cf8", "#11143f"},
+		txLight: "#d97706", txDark: "#f5a524",
+	},
 	"gray": {
 		light: colorPair{"#475569", "#ffffff"}, dark: colorPair{"#cbd5e1", "#111827"},
+		txLight: "#0e7490", txDark: "#38bdf8",
+	},
+	"brown": {
+		light: colorPair{"#7c4a21", "#ffffff"}, dark: colorPair{"#c8956a", "#2b1808"},
 		txLight: "#0e7490", txDark: "#38bdf8",
 	},
 }
@@ -125,10 +202,10 @@ var palettes = map[string]paletteSpec{
 // legacyThemes migrates theme identifiers saved by the previous 40-theme
 // catalog to the closest base and colour combination.
 var legacyThemes = map[string]string{
-	"auto":        defaultThemeID,
+	"auto":        "auto-blue",
 	"light":       "light-blue",
 	"dark":        "dark-blue",
-	"oled":        "dark-gray",
+	"oled":        "oled-gray",
 	"matrix":      "dark-green",
 	"summer":      "light-orange",
 	"winter":      "light-teal",
@@ -180,7 +257,7 @@ func splitThemeID(id string) (base, palette string, ok bool) {
 	if !found {
 		return "", "", false
 	}
-	if _, exists := basePalettes[base]; !exists {
+	if _, exists := basePalettes[base]; !exists && base != "auto" {
 		return "", "", false
 	}
 	if _, exists := palettes[palette]; !exists {
@@ -192,6 +269,9 @@ func splitThemeID(id string) (base, palette string, ok bool) {
 // normalizeThemeID returns a canonical identifier, migrating legacy names and
 // falling back to the default for unknown values.
 func normalizeThemeID(id string) string {
+	if isExtraThemeID(id) {
+		return id
+	}
 	if _, _, ok := splitThemeID(id); ok {
 		return id
 	}
@@ -201,25 +281,55 @@ func normalizeThemeID(id string) string {
 	return defaultThemeID
 }
 
-// resolveTheme returns the palette for id. Unknown ids fall back to the
-// default light theme.
+// resolveTheme returns the palette for id using the light variant for the
+// automatic base. Unknown ids fall back to the default light theme.
 func resolveTheme(id string) themeSpec {
-	base, palette, ok := splitThemeID(normalizeThemeID(id))
+	return resolveThemeFor(id, false)
+}
+
+// resolveThemeFor resolves id, choosing the automatic base according to
+// systemDark. Extra themes return their own complete colour set and motif.
+func resolveThemeFor(id string, systemDark bool) themeSpec {
+	id = normalizeThemeID(id)
+	if ex, ok := extraThemeByID(id); ok {
+		return themeSpec{
+			ID:     id,
+			Base:   "extra",
+			Dark:   ex.Dark,
+			Extra:  true,
+			Motif:  ex.Motif,
+			Colors: cloneColors(ex.Colors),
+		}
+	}
+	base, palette, ok := splitThemeID(id)
 	if !ok {
 		base, palette = defaultThemeBase, defaultThemePalette
 	}
-	baseColors := basePalettes[base].colors
-	spec, _ := palettes[palette]
+	effective := base
+	if effective == "auto" {
+		if systemDark {
+			effective = "dark"
+		} else {
+			effective = "light"
+		}
+	}
+	baseSpec, ok := basePalettes[effective]
+	if !ok {
+		effective = defaultThemeBase
+		baseSpec = basePalettes[effective]
+	}
+	spec, ok := palettes[palette]
+	if !ok {
+		palette = defaultThemePalette
+		spec = palettes[palette]
+	}
 	pair := spec.light
 	tx := spec.txLight
-	if base == "dark" {
+	if baseSpec.dark {
 		pair = spec.dark
 		tx = spec.txDark
 	}
-	colors := make(map[string]string, len(themeKeys))
-	for key, value := range baseColors {
-		colors[key] = value
-	}
+	colors := cloneColors(baseSpec.colors)
 	colors["accent"] = pair.accent
 	colors["on_accent"] = pair.on
 	colors["rx"] = pair.accent
@@ -228,9 +338,33 @@ func resolveTheme(id string) themeSpec {
 		ID:      themeID(base, palette),
 		Base:    base,
 		Palette: palette,
-		Dark:    base == "dark",
+		Dark:    baseSpec.dark,
 		Colors:  colors,
 	}
+}
+
+// cloneColors copies a theme colour map.
+func cloneColors(in map[string]string) map[string]string {
+	out := make(map[string]string, len(themeKeys))
+	for _, key := range themeKeys {
+		out[key] = in[key]
+	}
+	return out
+}
+
+// baseIsDark reports whether a base uses the dark palette variant. The
+// automatic base follows systemDark.
+func baseIsDark(base string, systemDark bool) bool {
+	if base == "auto" {
+		return systemDark
+	}
+	return basePalettes[base].dark
+}
+
+// themeIsAuto reports whether an identifier uses the automatic system base.
+func themeIsAuto(id string) bool {
+	base, _, ok := splitThemeID(normalizeThemeID(id))
+	return ok && base == "auto"
 }
 
 // paletteAccent returns the accent colour a palette uses on a base.
@@ -253,8 +387,8 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .nav-item { background: transparent; color: @text; border: none; box-shadow: none; border-radius: 9px; padding: 8px 10px; }
 .nav-item:hover { background: @hover; }
 .nav-item:active { background: @accent; color: @on_accent; }
-.nav-item.selected { background: @accent; color: @on_accent; font-weight: bold; }
-.page-title { font-size: 26px; font-weight: bold; letter-spacing: -0.3px; }
+.nav-item.selected, .nav-item.selected:hover { background: @accent; color: @on_accent; }
+.nav-item.page-title { font-size: 26px; font-weight: bold; letter-spacing: -0.3px; }
 .title-big { font-size: 26px; font-weight: bold; }
 .section-title { font-size: 16px; font-weight: bold; margin-top: 10px; }
 .card { background: @surface; border: 1px solid @border; border-radius: 14px; padding: 18px; }
@@ -262,6 +396,33 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .error-card { border-color: @danger; }
 .stat-card { padding: 14px 16px; }
 .toolbar { padding: 8px 10px; background: @surface; border: 1px solid @border; border-radius: 12px; }
+.palette-option, .theme-choice { background: @surface; color: @text; border: 1px solid @border; border-radius: 10px; padding: 7px 12px; box-shadow: none; }
+.palette-option:hover, .theme-choice:hover { background: @hover; }
+.palette-option.selected, .palette-option.selected:hover,
+.theme-choice.selected, .theme-choice.selected:hover { background: @accent; color: @on_accent; border-color: @accent; font-weight: bold; }
+.process-row-highlight { background: @hover; border-color: @accent; box-shadow: inset 3px 0 0 @accent; }
+.legend-hover { background: @hover; border-radius: 8px; padding: 2px 6px; }
+.avatar { background: @surface; border: 2px solid @border; border-radius: 22px; padding: 0; box-shadow: none; }
+.avatar:hover { border-color: @accent; }
+.avatar-button { border: none; padding: 0; background: transparent; box-shadow: none; }
+.avatar-button:hover, .avatar-button:active { background: transparent; }
+.social-row { background: transparent; }
+button.social-link { background: @hover; color: @text; border: 1px solid @border; border-radius: 12px; padding: 11px 14px; box-shadow: none; }
+.social-name { font-weight: bold; }
+.social-handle { font-size: 85%; color: @muted; }
+button.social-link:hover .social-handle, button.social-link:active .social-handle { color: @on_accent; }
+.extra-banner { padding: 0; overflow: hidden; border-radius: 14px; }
+.unlock-badge { background: @accent; color: @on_accent; border-radius: 99px; padding: 3px 10px; font-size: 85%; font-weight: bold; }
+.feature-row { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 10px 12px; }
+.compact .card { padding: 12px; }
+.compact .chart-card { padding: 14px; }
+.compact .metric-tile { padding: 10px; }
+.compact .page-title { font-size: 22px; }
+.compact .stat-value, .compact .metric-value { font-size: 21px; }
+.reduce-motion, .reduce-motion button, .reduce-motion .nav-item,
+.reduce-motion .ip-chip, .reduce-motion .copy-chip, .reduce-motion .social-link {
+  transition-duration: 0ms;
+}
 .stat-icon { color: @muted; }
 .card-title { font-size: 105%; font-weight: bold; }
 .result-text { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 12px; font-family: monospace; }
@@ -284,18 +445,16 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .sev-info { border-left: 4px solid @accent; }
 .sev-warning { border-left: 4px solid @warn; }
 .sev-error, .sev-critical { border-left: 4px solid @danger; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link) { background: @surface; color: @text; border: 1px solid @border; box-shadow: none; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):hover { background: @hover; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):active { background: @accent; color: @on_accent; border-color: @accent; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button) { background: @surface; color: @text; border: 1px solid @border; box-shadow: none; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):hover { background: @hover; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):active { background: @accent; color: @on_accent; border-color: @accent; }
 button.copy-chip { background: @hover; color: @text; border: 1px solid @border; border-radius: 999px; padding: 3px 11px; box-shadow: none; font-weight: bold; }
 button.copy-chip:hover { background: @accent; color: @on_accent; border-color: @accent; }
 button.copy-chip:active { background: @accent; color: @on_accent; }
 .linked button.selected:not(.nav-item), .linked button.selected:hover { background: @accent; color: @on_accent; border-color: @accent; }
 button.link { color: @accent; padding-left: 0; }
-button.social-link { background: @hover; color: @text; border: 1px solid @border; border-radius: 10px; padding: 8px 14px; box-shadow: none; }
 button.social-link:hover { background: @accent; color: @on_accent; border-color: @accent; }
 button.social-link:active { background: @accent; color: @on_accent; }
-.avatar { border-radius: 18px; border: 1px solid @border; background: @bg; padding: 4px; }
 .avatar-placeholder { font-size: 230%; font-weight: bold; color: @muted; padding: 34px 42px; }
 button, .nav-item, .ip-chip, .copy-chip, button.social-link {
   transition-property: background-color, color, border-color, box-shadow;

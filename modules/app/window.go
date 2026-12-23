@@ -85,6 +85,11 @@ type app struct {
 	procChartCard                                        *gtkui.Box
 	procLegendBox                                        *gtkui.Box
 	procLegendRows                                       []processLegendRowW
+	procMetric                                           processMetric
+	procSlices                                           []processSlice
+	procTopNames                                         map[string]bool
+	procPrevCPU                                          map[int]time.Duration
+	procPrevAt                                           time.Time
 	procBox                                              *gtkui.Box
 	procEmpty                                            *gtkui.Label
 	procRows                                             []processRowW
@@ -233,12 +238,18 @@ type app struct {
 
 	stUsage, stEvents, stPing *gtkui.Label
 
-	// About page avatar cache and the widget slot that displays it.
-	avatarFile   string
-	avatarPath   string
-	avatarSlot   *gtkui.Box
-	avatarChild  gtkui.Widgetter
-	avatarCancel context.CancelFunc
+	// About page avatar, easter egg animation, unlockable themes and motif.
+	avatarFile      string
+	avatarPath      string
+	avatarView      *gtkui.Avatar
+	avatarBtn       *gtkui.Button
+	avatarCancel    context.CancelFunc
+	avatarEgg       easterEggState
+	avatarAnimating bool
+	avatarAnimStart time.Time
+	aboutUnlock     *gtkui.Label
+	motif           *gtkui.Motif
+	extrasCard      *gtkui.Box
 }
 
 type navGroup struct {
@@ -304,6 +315,7 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 		a.refresh()
 	})
 	header.PackStart(a.refreshBtn)
+	a.paused = a.prefs.StartPaused
 	a.pauseBtn = gtkui.NewButton()
 	a.pauseBtn.ConnectClicked(func() {
 		a.paused = !a.paused
@@ -372,6 +384,8 @@ func (a *app) buildContent() {
 		nil, nil, nil, nil, nil, nil, nil, nil
 	a.procChart, a.procChartCard, a.procLegendBox, a.procLegendRows = nil, nil, nil, nil
 	a.procData, a.procErr = nil, nil
+	a.procSlices, a.procTopNames = nil, nil
+	a.procPrevCPU, a.procPrevAt = nil, time.Time{}
 	a.statsStatus, a.statsChart, a.statsChartEmpty, a.statsChartMeta, a.statsReloadBtn = nil, nil, nil, nil, nil
 	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty = nil, nil, nil
 	a.statsPeaksBox, a.statsPeaksEmpty = nil, nil
@@ -402,7 +416,9 @@ func (a *app) buildContent() {
 	a.protoChart, a.protoChartCard, a.protoLegendBox, a.protoLegendRows = nil, nil, nil, nil
 	a.pcapSummary, a.pcapEntry, a.pcapStatus = nil, nil, nil
 	a.captureIfaceNames = nil
-	a.avatarSlot, a.avatarChild = nil, nil
+	a.avatarView, a.avatarBtn = nil, nil
+	a.aboutUnlock, a.motif, a.extrasCard = nil, nil, nil
+	a.avatarAnimating = false
 
 	a.stack = gtkui.NewStack()
 	a.stack.SetCrossfade(140)
@@ -496,15 +512,20 @@ func (a *app) startAvatar() {
 	}()
 }
 
-// applyTheme reloads the single CSS provider with the matching palette.
+// applyTheme reloads the single CSS provider with the matching palette and
+// refreshes every custom-painted widget and appearance option.
 func (a *app) applyTheme() {
-	a.theme = resolveTheme(a.prefs.Theme)
+	a.theme = resolveThemeFor(a.prefs.Theme, gtkui.SystemPrefersDark())
 	gtkui.SetPreferDark(a.theme.Dark)
-	a.win.AddCSS(stylesheet(a.theme))
+	if a.win != nil {
+		a.win.AddCSS(stylesheet(a.theme))
+		a.applyWindowOptions()
+	}
 	first, second, grid := chartPalette(a.theme)
 	for _, c := range a.charts {
 		c.SetColors(first, second, grid)
 		c.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
+		c.SetFilled(a.prefs.ChartFill)
 	}
 	colors := donutPalette(a.theme)
 	if a.procChart != nil {
@@ -519,6 +540,44 @@ func (a *app) applyTheme() {
 	for i, row := range a.protoLegendRows {
 		row.dot.SetColor(colors[i%len(colors)])
 	}
+	if a.avatarView != nil {
+		a.avatarView.SetColors(a.theme.Colors["bg"], a.theme.Colors["accent"], a.theme.Colors["text"])
+	}
+	a.styleMotif()
+	if a.extrasCard != nil {
+		a.extrasCard.SetVisible(a.prefs.ExtrasUnlocked)
+	}
+}
+
+// applyWindowOptions toggles the compact density and reduced-motion classes.
+func (a *app) applyWindowOptions() {
+	if a.win == nil {
+		return
+	}
+	if a.prefs.Compact {
+		a.win.AddCSSClass("compact")
+	} else {
+		a.win.RemoveCSSClass("compact")
+	}
+	if a.prefs.ReduceMotion {
+		a.win.AddCSSClass("reduce-motion")
+	} else {
+		a.win.RemoveCSSClass("reduce-motion")
+	}
+}
+
+// styleMotif shows the minimalist motif banner only for extra themes.
+func (a *app) styleMotif() {
+	if a.motif == nil {
+		return
+	}
+	if a.theme.Extra && a.theme.Motif != "" {
+		a.motif.SetMotif(a.theme.Motif, a.theme.Colors["accent"],
+			a.theme.Colors["text"], a.theme.Colors["surface"], a.theme.Colors["bg"])
+		a.motif.SetVisible(true)
+		return
+	}
+	a.motif.SetVisible(false)
 }
 
 // updatePauseButton refreshes the pause/resume label, icon and tooltip.
@@ -545,6 +604,9 @@ func (a *app) tick() {
 	}
 	a.tickCount++
 	a.drainCapture()
+	if themeIsAuto(a.prefs.Theme) && gtkui.SystemPrefersDark() != a.theme.Dark {
+		a.applyTheme()
+	}
 	if a.paused || !a.prefs.AutoRefresh {
 		return
 	}

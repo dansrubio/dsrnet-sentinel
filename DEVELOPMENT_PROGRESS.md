@@ -5,9 +5,9 @@
 > herramienta se marca como completada sin implementación real probada.
 
 - **Última actualización:** 2026-12-22
-- **Fase actual:** Fase 8 — Interactividad y experiencia de usuario (completada); fases 0–8 completadas
-- **Última tarea completada:** Fase 8 (relleno de gráficas corregido, gráficas con cursor y fijado, donuts interactivas, buscadores, ordenación de procesos, copia, pausa/reanudar, vaciado del búfer, gráfica de protocolos y páginas reorganizadas); antes: rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
-- **Herramienta en desarrollo:** Ninguna (todas las fases 0–8 completadas)
+- **Fase actual:** Fase 9 — Temas, personalización y experiencia (completada); fases 0–9 completadas
+- **Última tarea completada:** Fase 9 (temas ampliados con modo automático y bases ordenadas, 17 paletas, más opciones de interfaz, gráfica de procesos RAM/CPU/red/disco con resaltado enlazado, Acerca de corregido con Instagram y easter egg de temas extras con motif minimalista); antes: Fase 8, rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Herramienta en desarrollo:** Ninguna (todas las fases 0–9 completadas)
 - **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
 ---
@@ -66,9 +66,10 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
   a la TUI y a la GUI; formatea bytes/velocidades.
 - **modules/app**: aplicación de escritorio nativa (módulo Go anidado separado).
   - `gtkui/`: binding GTK 4 mínimo escrito a mano (cgo), solo los widgets que
-    se usan (incluye transición `GtkStack`, imágenes desde archivo y
-    `GtkLinkButton` con hijo). Se descartó gotk4: su primer build tardaba
-    >35 min.
+    se usan (incluye transición `GtkStack`, `Avatar` redondeado con recorte y
+    giro, `Motif` minimalista para temas extra, `FrameAdd`, detección del
+    esquema de color del sistema y `GtkLinkButton` con hijo). Se descartó
+    gotk4: su primer build tardaba >35 min.
   - `main.go`: abre config + store de solo lectura (igual que el CLI).
   - `window.go`: ventana, sidebar/pestañas, refresco central en segundo plano,
     avatar de GitHub, transición entre páginas, CSS y aplicación de temas.
@@ -76,10 +77,13 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
     rutas, vecinos e interfaces Wi-Fi (timeout de 3 s por fuente), en paralelo
     con la apertura/carga del store; la GUI solo renderiza el snapshot recibido.
   - `sections.go`: builders y actualización de cada sección (widgets reutilizados).
-  - `process_chart.go`: agregación pura de procesos por memoria para la gráfica circular (top 8 + «Otros» y porcentajes).
+  - `process_chart.go`: agregación pura de procesos por RAM, CPU, red o disco para la gráfica circular (top 8 + «Otros» y porcentajes).
+  - `process_usage.go`: cálculo de CPU % por diferencias entre muestras y mezcla de bytes de red por PID.
+  - `easter.go`: contador y giro suavizado del easter egg del avatar.
+  - `extra_themes.go`: catálogo de diez temas de cultura popular con su motif y paleta completa.
   - `interact.go`: filtrado de listas por términos, ordenación de procesos y agregación de protocolos para su gráfica circular.
   - `ui_helpers.go`: buscador reutilizable, barra de herramientas y chip de copia.
-  - `settings.go`: páginas Configuración (actualización, idioma, tema claro/oscuro, 9 paletas de color y origen de datos) y Acerca de (foto de perfil y redes con icono).
+  - `settings.go`: páginas Configuración (apariencia con bases ordenadas y modo automático, 17 paletas, temas extra, opciones de interfaz, actualización, idioma y origen de datos) y Acerca de (avatar recortado, tarjetas de GitHub/Telegram/Instagram, biografía, funciones, easter egg y banda motif).
   - `avatar.go`: descarga y caché atómica de la foto de perfil de GitHub para
     Acerca de, con marcador neutro si falla.
   - `diagnostics.go`: página Diagnóstico interactivo (9 herramientas reales
@@ -90,9 +94,10 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
     motivos explícitos y conexiones clasificadas).
   - `stats.go`: página Estadísticas (histórico por intervalo, desglose,
     picos, límites de los datos persistidos y exportación CSV/JSON).
-  - `style.go`: hoja de estilos, dos temas base (claro/oscuro), 9 paletas de
-    color con variante para cada base, migración de los temas antiguos y
-    animaciones CSS de pulsación.
+  - `style.go`: hoja de estilos, cinco bases ordenadas por luminosidad (claro,
+    sepia, gris, oscuro y OLED), modo automático, 17 paletas con variante para
+    cada base, resaltado de opciones seleccionadas, migración de los temas
+    antiguos y animaciones CSS de pulsación.
   - `prefs.go`: preferencias del usuario (`gui.json` en el directorio de config).
   - `i18n.go`: catálogo de textos español/inglés.
   - `text.go`: textos según el idioma (fechas relativas, títulos
@@ -240,16 +245,16 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| About the Project | [x] | Descripción exacta pedida, versión real de build y enlace al repositorio con icono y nombre visible |
-| Developer (Telegram/GitHub) | [x] | Foto de perfil de GitHub descargada en segundo plano y cacheada (con marcador si falla); enlaces a Telegram y GitHub con icono y nombre de la red |
+| About the Project | [x] | Descripción exacta pedida, versión real de build, estado de fases y enlace al repositorio con icono y nombre visible |
+| Developer (GitHub/Telegram/Instagram) | [x] | Foto de perfil de GitHub recortada en marco redondeado, tarjetas homogéneas con icono, nombre y usuario; Instagram añadido; easter egg de 10 pulsaciones con giro y desbloqueo de temas extras |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [x] | Página única (antigua Configuración + Opciones): apariencia primero (tema base claro/oscuro y 9 paletas con círculos reales), actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN, origen de datos y restablecimiento; sin elementos pendientes |
+| Configuration | [x] | Página única: apariencia primero (automático + Claro/Sepia/Gris/Oscuro/OLED, 17 paletas con círculos reales, resaltado de selección, temas extra al desbloquear), opciones (interfaz compacta, reducir animaciones, relleno de gráficas, iniciar en pausa), actualización e intervalo (1/2/5/10/30 s, pausa), idioma ES/EN, origen de datos y restablecimiento; sin elementos pendientes |
 
 ### Sistema de actualización en tiempo real
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Refresco central único (sin temporizadores por módulo) | [x] | Tick fijo de 1 s con múltiplos 1/2/5 s configurables, pausa y refresco ralentizado a 1 de cada 10 ticks con la ventana minimizada; la captura de paquetes sigue drenándose en pausa y tanto la carga del snapshot como las lecturas vivas del host (sockets, procesos, rutas, vecinos y Wi-Fi) corren en segundo plano (single-flight con cancelación, sin bloquear GTK) |
+| Refresco central único (sin temporizadores por módulo) | [x] | Tick fijo de 1 s con múltiplos 1/2/5/10/30 s configurables, pausa y refresco ralentizado a 1 de cada 10 ticks con la ventana minimizada; la captura de paquetes sigue drenándose en pausa y tanto la carga del snapshot como las lecturas vivas del host (sockets, procesos, rutas, vecinos y Wi-Fi) corren en segundo plano (single-flight con cancelación, sin bloquear GTK) |
 | Historial limitado para gráficas | [x] | Fase 2: `dashboard` lee hasta 120 puntos de tráfico (suma de interfaces por marca de tiempo) y 60 de latencia media desde `metrics` |
 
 ### Reorganización de la interfaz (2026-12-21)
@@ -262,7 +267,7 @@ se muestran ahora en un menú agrupado:
 | Monitoreo | Resumen, Red, Conexiones, Dispositivos, Procesos, Rutas, Caché ARP / NDP, Estadísticas |
 | Tráfico | Tráfico, Paquetes, Protocolos, PCAP |
 | Análisis | Eventos, Seguridad, Diagnóstico, Wi-Fi |
-| Aplicación | Configuración (actualización, idioma, temas y origen de datos), Acerca de |
+| Aplicación | Configuración (apariencia, temas extra, opciones, actualización, idioma y origen de datos), Acerca de |
 
 - Idiomas español e inglés, con cambio en caliente; preferencias persistentes.
 - Todo texto nuevo de la GUI va en `i18n.go` (un test exige ambos idiomas).
@@ -962,9 +967,60 @@ Pasos completados:
    `go test -race` de la app, `make vet test headers build`, compilación de
    la app GTK y compilación cruzada Windows/Linux arm64.
 
+### Fase 9 — Temas, personalización y experiencia (2026-12-22)
+
+1. **Temas ampliados y modo automático:** `style.go` define cinco bases
+   ordenadas de más clara a más oscura (Claro blanco, Sepia beige cálido, Gris
+   neutro, Oscuro negro/gris y OLED negro puro `#000000`) y un botón
+   Automático que sigue el esquema de color del escritorio (`GSettings
+   color-scheme` y nombre del tema GTK), sin dejarse engañar por el propio
+   `SetPreferDark`. Se añadieron 17 paletas de acento (cian, lima, coral, rosa
+   fuerte, magenta, violeta, índigo, marrón...), cada una con su variante clara
+   y oscura; las opciones seleccionadas (tema, paleta, métrica, orden, pestaña
+   lateral) se resaltan con el color de acento.
+2. **Más opciones de interfaz:** `prefs.go` y Configuración añaden interfaz
+   compacta, reducir animaciones, relleno bajo las gráficas, iniciar en pausa e
+   intervalos de refresco de 1, 2, 5, 10 y 30 segundos, con persistencia en
+   `gui.json` y valores por defecto compatibles.
+3. **Procesos con RAM, CPU, red y disco:** `domain.Process` incorpora
+   `DiskBytes`, `NetBytes` y `CPUPercent`; el lector Linux suma `read_bytes` y
+   `write_bytes` de `/proc/<pid>/io`, calcula la CPU % entre muestras y
+   atribuye tráfico TCP por PID con un lector opcional basado en `ss -tinp`
+   (sin fallar si no está instalado). `process_chart.go` generaliza la donut a
+   la métrica elegida (RAM/CPU/Red/Disco), la página permite ordenar por todas
+   y cada fila muestra CPU %, red, disco, hilos y sockets. Al pasar el cursor
+   por una porción de la donut se resaltan la leyenda y las filas
+   correspondientes de la lista, incluyendo el grupo «Otros».
+4. **Acerca de corregido y mejorado:** nueva tarjeta de proyecto con estado
+   actualizado, avatar dibujado con Cairo en un marco redondeado recortado que
+   ya no se sale de su caja, tarjetas homogéneas de GitHub, Telegram e
+   Instagram (`https://www.instagram.com/dansrubio/`), biografía, tarjetas de
+   funciones destacadas e insignia de temas extras.
+5. **Easter egg y temas extra:** pulsar diez veces la foto del desarrollador
+   cuenta las pulsaciones, desbloquea de forma persistente diez temas de
+   cultura popular (Matrix, Terminal, Evangelion, Berserk, Naruto, One Piece,
+   Cyberpunk, Vaporwave, Dragon Ball y Zelda) y gira el avatar una vuelta
+   completa con suavizado (salvo con animaciones reducidas). Los temas aparecen
+   en Configuración al desbloquearse, con selección resaltada, y aplican su
+   paleta completa más una banda `Motif` minimalista dibujada con Cairo en
+   Acerca de (lluvia matrix, terminal, anillos, trazos, espiral, olas, sol
+   cyberpunk, etc.).
+6. **Archivos:** `modules/app/style.go`, `extra_themes.go` (nuevo),
+   `easter.go` (nuevo), `process_usage.go` (nuevo), `prefs.go`, `settings.go`,
+   `sections.go`, `window.go`, `process_chart.go`, `interact.go`, `live.go`,
+   `text.go`, `i18n.go`, `gtkui/gtkui.go`, `modules/domain/process.go`,
+   `modules/platform/processes_linux.go`, `processes_other.go`,
+   `process_network_linux.go` (nuevo), `README.md`, `README.es.md`,
+   `DEVELOPMENT_PROGRESS.md`.
+7. **Pruebas:** catálogo de bases/paletas/auto/temas extra, migración y CSS,
+   preferencias y desbloqueo, agregación por métrica, CPU % y red, easter egg y
+   giro, parser de `/proc/<pid>/io` y de `ss -tinp`, textos ES/EN; `make vet
+   test headers build`, `go test -race` de la app, `make app` y compilaciones
+   cruzadas Windows amd64/Linux arm64.
+
 ## 9. Estado actual del proyecto
 
-- **Fases 0–8 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
+- **Fases 0–9 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
   en `~/.local/bin`, servicio systemd --user activo, app de escritorio instalada
   y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
@@ -974,7 +1030,8 @@ Pasos completados:
   seguridad con observaciones explícitas y estadísticas históricas con picos y
   exportación CSV/JSON; `sentinel stats` ofrece el mismo histórico en el CLI.
   La carga del snapshot y las lecturas vivas corren fuera del hilo GTK y PCAP se
-  carga en flujo con cola de 500 paquetes.
+  carga en flujo con cola de 500 paquetes. La página de procesos muestra CPU %,
+  red (sockets TCP visibles vía `ss`) y disco (`/proc/<pid>/io`) además de RAM.
 - Confirmado en commit `9e5c99f` («Modified UI and added a dashboard…»).
 
 ## 10. Funcionalidades implementadas
@@ -1000,7 +1057,7 @@ Pasos completados:
 
 ## 11. Funcionalidades pendientes
 
-Ninguna funcionalidad de las fases 0–8. Únicamente quedan límites intencionales
+Ninguna funcionalidad de las fases 0–9. Únicamente quedan límites intencionales
 documentados en la sección 7 y explicados en la propia interfaz:
 
 - El histórico persistido no incluye tráfico por aplicación ni por protocolo de
@@ -1038,13 +1095,15 @@ documentados en la sección 7 y explicados en la propia interfaz:
    es múltiplo del tick (1/2/5 s) y se puede pausar; no hay temporizadores por
    módulo ni cargas duplicadas.
 9. **Temas por recarga de un único proveedor CSS:** `AddCSS` reutiliza un solo
-   `GtkCssProvider`; la apariencia combina un tema base claro u oscuro con 9
-   paletas de color simples (Azul, Turquesa, Verde, Morado, Rosa, Rojo, Naranja,
-   Amarillo y Gris), cada paleta tiene su variante clara y oscura y los círculos
-   del selector son widgets `ColorDot` dibujados con Cairo (siempre círculos
-   perfectos). Los identificadores antiguos de `gui.json` se migran al cargar
-   (`light`/`dark`/`auto` y los 40 nombres anteriores). Las transiciones CSS y
-   el fundido cruzado de 140 ms se mantienen sin reconstruir widgets.
+   `GtkCssProvider`; la apariencia combina una de las cinco bases ordenadas
+   (Claro, Sepia, Gris, Oscuro y OLED) o el modo Automático del sistema con 17
+   paletas de acento, cada una con variante clara y oscura; los círculos del
+   selector son widgets `ColorDot` dibujados con Cairo y los temas extra
+   desbloqueables usan paletas completas más un `Motif` minimalista. Los
+   identificadores antiguos de `gui.json` se migran al cargar (`auto` pasa a
+   `auto-blue`, `oled` a `oled-gray` y los 40 nombres anteriores a su base más
+   cercana). Las transiciones CSS y el fundido cruzado de 140 ms se mantienen
+   sin reconstruir widgets y se desactivan con «Reducir animaciones».
 10. **Estados honestos sin bloques pendientes:** las páginas muestran datos
     reales o estados vacíos explicativos; los límites intencionales (histórico
     no persistido, Wi-Fi sin hardware/permisos, captura sin privilegios) se

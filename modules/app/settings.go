@@ -1,6 +1,6 @@
 // modules/app/settings.go
-// The application pages: Settings (refresh, language and themes), and About.
-// Used by window.go; depends on prefs.go, i18n.go, avatar.go, modules/platform and the minimal GTK binding (gtkui).
+// The application pages: Settings (appearance, options, refresh, language) and About.
+// Used by window.go; depends on prefs.go, style.go, extra_themes.go, i18n.go, avatar.go, modules/platform and gtkui.
 package main
 
 import (
@@ -8,6 +8,7 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
 	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
@@ -15,7 +16,7 @@ import (
 
 // segmented is a row of joined buttons where exactly one is selected.
 // onSelect runs with the clicked index; the returned function moves the
-// selection without running it.
+// selection without running it (pass -1 to clear all selections).
 func segmented(labels []string, selected int, onSelect func(int)) (*gtkui.Box, func(int)) {
 	row := gtkui.NewBox(false, 0)
 	row.AddCSSClass("linked")
@@ -44,7 +45,7 @@ func segmented(labels []string, selected int, onSelect func(int)) (*gtkui.Box, f
 
 // palettePicker builds one button per accent colour, each with a real
 // Cairo-drawn circle of the colour for the active base. It returns the
-// buttons' dots and a function to mark the selected palette.
+// buttons' dots and a function to mark the selected palette (-1 clears).
 func palettePicker(lang lang, dark bool, selected int,
 	onSelect func(int)) (*gtkui.FlowBox, []*gtkui.ColorDot, func(int)) {
 	box := gtkui.NewFlowBox()
@@ -67,7 +68,7 @@ func palettePicker(lang lang, dark bool, selected int,
 		row.Append(newLabel(lang.t("palette."+id), ""))
 		buttons[i] = gtkui.NewButton()
 		buttons[i].SetChild(row)
-		buttons[i].AddCSSClass("nav-item")
+		buttons[i].AddCSSClass("palette-option")
 		buttons[i].ConnectClicked(func() {
 			mark(i)
 			onSelect(i)
@@ -76,6 +77,59 @@ func palettePicker(lang lang, dark bool, selected int,
 	}
 	mark(selected)
 	return box, dots, mark
+}
+
+// extraPicker lists the unlockable pop-culture themes with their accent dot.
+// mark receives the selected theme id, or "" to clear every selection.
+func extraPicker(lang lang, selected string,
+	onSelect func(string)) (*gtkui.FlowBox, func(string)) {
+	box := gtkui.NewFlowBox()
+	buttons := make([]*gtkui.Button, len(extraThemes))
+	mark := func(id string) {
+		for j, b := range buttons {
+			if extraThemes[j].ID == id && id != "" {
+				b.AddCSSClass("selected")
+			} else {
+				b.RemoveCSSClass("selected")
+			}
+		}
+	}
+	for i, ex := range extraThemes {
+		row := gtkui.NewBox(false, 8)
+		row.Append(gtkui.NewColorDot(ex.Colors["accent"], 16))
+		row.Append(newLabel(lang.t(ex.NameKey), ""))
+		buttons[i] = gtkui.NewButton()
+		buttons[i].SetChild(row)
+		buttons[i].AddCSSClass("theme-choice")
+		buttons[i].SetTooltipText(lang.t("extra.tip", lang.t(ex.NameKey)))
+		buttons[i].ConnectClicked(func() {
+			mark(ex.ID)
+			onSelect(ex.ID)
+		})
+		box.Append(buttons[i])
+	}
+	mark(selected)
+	return box, mark
+}
+
+// themeBaseIndex returns the segmented index of a base identifier.
+func themeBaseIndex(base string) int {
+	for i, id := range themeBaseChoices {
+		if id == base {
+			return i
+		}
+	}
+	return 0
+}
+
+// paletteIndex returns the index of a palette in paletteChoices.
+func paletteIndex(palette string) int {
+	for i, id := range paletteChoices {
+		if id == palette {
+			return i
+		}
+	}
+	return 0
 }
 
 // savePrefs persists the preferences, telling the user when that fails.
@@ -91,6 +145,124 @@ func (a *app) savePrefs() {
 func (a *app) buildSettings() *gtkui.Box {
 	box := a.page("settings")
 
+	currentBase := a.theme.Base
+	if a.theme.Extra || a.theme.Base == "" || a.theme.Base == "extra" {
+		currentBase = defaultThemeBase
+	}
+	currentPalette := a.theme.Palette
+	if _, ok := palettes[currentPalette]; !ok {
+		currentPalette = defaultThemePalette
+	}
+	selectedExtra := ""
+	if a.theme.Extra {
+		selectedExtra = a.theme.ID
+	}
+	var markBase func(int)
+	var markPalette func(int)
+	var markExtra func(string)
+	var paletteDots []*gtkui.ColorDot
+	var updateDots func(string)
+
+	theme := titledCard(a.tr("settings.theme"))
+	baseCard := gtkui.NewBox(true, 6)
+	baseCard.Append(newLabel(a.tr("settings.themeBase"), "dim"))
+	baseLabels := make([]string, len(themeBaseChoices))
+	for i, id := range themeBaseChoices {
+		baseLabels[i] = a.tr("theme." + id)
+	}
+	baseRow, mb := segmented(baseLabels, themeBaseIndex(currentBase), func(i int) {
+		currentBase = themeBaseChoices[i]
+		if _, ok := palettes[currentPalette]; !ok {
+			currentPalette = defaultThemePalette
+		}
+		updateDots(currentBase)
+		if markPalette != nil {
+			markPalette(paletteIndex(currentPalette))
+		}
+		if markExtra != nil {
+			markExtra("")
+		}
+		a.setTheme(themeID(currentBase, currentPalette))
+	})
+	markBase = mb
+	if selectedExtra != "" {
+		markBase(-1)
+	}
+	baseCard.Append(baseRow)
+	theme.Append(baseCard)
+
+	updateDots = func(base string) {
+		dark := baseIsDark(base, gtkui.SystemPrefersDark())
+		for i, dot := range paletteDots {
+			dot.SetColor(paletteAccent(paletteChoices[i], dark))
+		}
+	}
+	paletteBox, dots, mp := palettePicker(a.prefs.Language,
+		baseIsDark(currentBase, gtkui.SystemPrefersDark()), paletteIndex(currentPalette),
+		func(i int) {
+			currentPalette = paletteChoices[i]
+			if markBase != nil {
+				markBase(themeBaseIndex(currentBase))
+			}
+			if markExtra != nil {
+				markExtra("")
+			}
+			a.setTheme(themeID(currentBase, currentPalette))
+		})
+	paletteDots = dots
+	markPalette = mp
+	if selectedExtra != "" {
+		markPalette(-1)
+	}
+	colorCard := gtkui.NewBox(true, 6)
+	colorCard.Append(newLabel(a.tr("settings.themeColor"), "dim"))
+	colorCard.Append(paletteBox)
+	theme.Append(colorCard)
+
+	extras := gtkui.NewBox(true, 8)
+	extras.AddCSSClass("card")
+	extras.Append(newLabel(a.tr("settings.extras"), "card-title"))
+	extras.Append(newWrapLabel(a.tr("settings.extrasHint"), "dim"))
+	extraBox, me := extraPicker(a.prefs.Language, selectedExtra, func(id string) {
+		if markBase != nil {
+			markBase(-1)
+		}
+		if markPalette != nil {
+			markPalette(-1)
+		}
+		a.setTheme(id)
+	})
+	markExtra = me
+	extras.Append(extraBox)
+	extras.SetVisible(a.prefs.ExtrasUnlocked)
+	a.extrasCard = extras
+
+	options := titledCard(a.tr("settings.options"))
+	compact := gtkui.NewCheckButtonWithLabel(a.tr("settings.compact"))
+	compact.SetActive(a.prefs.Compact)
+	compact.ConnectToggled(func() {
+		a.prefs.Compact = compact.GetActive()
+		a.applyTheme()
+		a.savePrefs()
+	})
+	options.Append(compact)
+	motion := gtkui.NewCheckButtonWithLabel(a.tr("settings.reduceMotion"))
+	motion.SetActive(a.prefs.ReduceMotion)
+	motion.ConnectToggled(func() {
+		a.prefs.ReduceMotion = motion.GetActive()
+		a.applyTheme()
+		a.savePrefs()
+	})
+	options.Append(motion)
+	fill := gtkui.NewCheckButtonWithLabel(a.tr("settings.chartFill"))
+	fill.SetActive(a.prefs.ChartFill)
+	fill.ConnectToggled(func() {
+		a.prefs.ChartFill = fill.GetActive()
+		a.applyTheme()
+		a.savePrefs()
+	})
+	options.Append(fill)
+
 	refresh := titledCard(a.tr("settings.refresh"))
 	auto := gtkui.NewCheckButtonWithLabel(a.tr("settings.auto"))
 	auto.SetActive(a.prefs.AutoRefresh)
@@ -103,6 +275,15 @@ func (a *app) buildSettings() *gtkui.Box {
 		}
 	})
 	refresh.Append(auto)
+	startPaused := gtkui.NewCheckButtonWithLabel(a.tr("settings.startPaused"))
+	startPaused.SetActive(a.prefs.StartPaused)
+	startPaused.ConnectToggled(func() {
+		a.prefs.StartPaused = startPaused.GetActive()
+		a.paused = a.prefs.StartPaused
+		a.updatePauseButton()
+		a.savePrefs()
+	})
+	refresh.Append(startPaused)
 
 	refresh.Append(newLabel(a.tr("settings.interval"), "dim"))
 	labels := make([]string, len(refreshChoices))
@@ -132,47 +313,6 @@ func (a *app) buildSettings() *gtkui.Box {
 	choices, _ := segmented(names, current, func(i int) { a.setLanguage(languages[i].code) })
 	language.Append(choices)
 
-	theme := titledCard(a.tr("settings.theme"))
-	baseCurrent := 0
-	if a.theme.Dark {
-		baseCurrent = 1
-	}
-	paletteCurrent := 0
-	for i, id := range paletteChoices {
-		if id == a.theme.Palette {
-			paletteCurrent = i
-		}
-	}
-	var paletteDots []*gtkui.ColorDot
-	updateDots := func(dark bool) {
-		for i, dot := range paletteDots {
-			dot.SetColor(paletteAccent(paletteChoices[i], dark))
-		}
-	}
-	baseCard := gtkui.NewBox(true, 6)
-	baseCard.Append(newLabel(a.tr("settings.themeBase"), "dim"))
-	baseLabels := []string{a.tr("theme.light"), a.tr("theme.dark")}
-	baseRow, markBase := segmented(baseLabels, baseCurrent, func(i int) {
-		base := themeBases[i]
-		palette := a.theme.Palette
-		if palette == "" {
-			palette = defaultThemePalette
-		}
-		updateDots(base == "dark")
-		a.setTheme(themeID(base, palette))
-	})
-	baseCard.Append(baseRow)
-	theme.Append(baseCard)
-
-	paletteBox, dots, markPalette := palettePicker(a.prefs.Language, a.theme.Dark, paletteCurrent, func(i int) {
-		a.setTheme(themeID(a.theme.Base, paletteChoices[i]))
-	})
-	paletteDots = dots
-	colorCard := gtkui.NewBox(true, 6)
-	colorCard.Append(newLabel(a.tr("settings.themeColor"), "dim"))
-	colorCard.Append(paletteBox)
-	theme.Append(colorCard)
-
 	source := titledCard(a.tr("settings.source"))
 	infoLine(source, a.tr("settings.database"), a.dbPath)
 	note := newWrapLabel(a.tr("settings.note"), "dim")
@@ -180,17 +320,28 @@ func (a *app) buildSettings() *gtkui.Box {
 	reset := gtkui.NewButtonWithLabel(a.tr("reset"))
 	reset.SetHAlignStart()
 	reset.ConnectClicked(func() {
+		unlocked := a.prefs.ExtrasUnlocked
 		def := defaultPrefs(a.prefs.Language)
-		a.prefs.RefreshSecs, a.prefs.AutoRefresh = def.RefreshSecs, def.AutoRefresh
-		markInterval(0) // the default is the first choice
-		markBase(0)     // default light base; the language is kept on purpose
-		markPalette(0)  // default blue palette
-		updateDots(false)
+		a.prefs = def
+		a.prefs.ExtrasUnlocked = unlocked
+		markInterval(0)
+		markBase(themeBaseIndex(defaultThemeBase))
+		markPalette(0)
+		markExtra("")
+		updateDots(defaultThemeBase)
 		auto.SetActive(def.AutoRefresh)
+		startPaused.SetActive(def.StartPaused)
+		compact.SetActive(def.Compact)
+		motion.SetActive(def.ReduceMotion)
+		fill.SetActive(def.ChartFill)
+		a.paused = false
+		a.updatePauseButton()
 		a.setTheme(def.Theme)
 		a.savePrefs()
 	})
 	box.Append(theme)
+	box.Append(extras)
+	box.Append(options)
 	box.Append(refresh)
 	box.Append(language)
 	box.Append(source)
@@ -217,38 +368,81 @@ func infoLine(box *gtkui.Box, label, value string) {
 func socialButton(uri, icon, label string) *gtkui.LinkButton {
 	content := gtkui.NewBox(false, 8)
 	content.Append(gtkui.NewImageFromIconName(icon))
-	content.Append(newLabel(label, ""))
+	content.Append(newLabel(label, "social-name"))
 	link := gtkui.NewLinkButtonWithChild(uri, content)
 	link.AddCSSClass("social-link")
-	link.SetHAlignStart()
+	link.SetHExpand(true)
 	link.SetTooltipText(uri)
 	return link
 }
 
-// fillAvatar replaces the contents of the About profile slot with the cached
-// GitHub photo, or keeps the neutral placeholder when there is none yet.
+// socialCard builds a homogeneous link card with an icon, network name and
+// handle so every social profile has the same height and readable layout.
+func socialCard(uri, icon, name, handle string) *gtkui.LinkButton {
+	content := gtkui.NewBox(true, 3)
+	top := gtkui.NewBox(false, 8)
+	top.Append(gtkui.NewImageFromIconName(icon))
+	top.Append(newLabel(name, "social-name"))
+	content.Append(top)
+	content.Append(newLabel(handle, "social-handle"))
+	link := gtkui.NewLinkButtonWithChild(uri, content)
+	link.AddCSSClass("social-link")
+	link.SetHExpand(true)
+	link.SetTooltipText(uri)
+	return link
+}
+
+// fillAvatar loads the cached GitHub photo into the clipped avatar widget.
 func (a *app) fillAvatar() {
-	if a.avatarSlot == nil {
+	if a.avatarView != nil && a.avatarPath != "" {
+		a.avatarView.Load(a.avatarPath)
+	}
+}
+
+// clickAvatar counts taps on the developer photo. On the tenth tap it unlocks
+// the extra themes and spins the portrait one full turn.
+func (a *app) clickAvatar() {
+	_, triggered := a.avatarEgg.Click()
+	if !triggered {
 		return
 	}
-	if a.avatarChild != nil {
-		a.avatarSlot.Remove(a.avatarChild)
-		a.avatarChild = nil
+	if !a.prefs.ExtrasUnlocked {
+		a.prefs.ExtrasUnlocked = true
+		a.savePrefs()
 	}
-	if a.avatarPath != "" {
-		if pic := gtkui.NewPictureFromFile(a.avatarPath, 124); pic != nil {
-			pic.SetTooltipText(a.tr("about.avatar"))
-			a.avatarSlot.Append(pic)
-			a.avatarChild = pic
-			return
+	if a.extrasCard != nil {
+		a.extrasCard.SetVisible(a.prefs.ExtrasUnlocked)
+	}
+	if a.aboutUnlock != nil {
+		a.aboutUnlock.SetText(a.tr("about.extrasUnlocked"))
+		a.aboutUnlock.SetVisible(true)
+	}
+	if a.avatarView == nil || a.prefs.ReduceMotion || a.avatarAnimating {
+		if a.avatarView != nil && a.prefs.ReduceMotion {
+			a.avatarView.SetAngle(0)
 		}
+		return
 	}
-	placeholder := gtkui.NewImageFromIconName("avatar-default-symbolic")
-	placeholder.AddCSSClass("dim")
-	placeholder.SetSizeRequest(124, 124)
-	placeholder.SetTooltipText(a.tr("about.avatar"))
-	a.avatarSlot.Append(placeholder)
-	a.avatarChild = placeholder
+	view := a.avatarView
+	a.avatarAnimating = true
+	a.avatarAnimStart = time.Now()
+	gtkui.FrameAdd(func() bool {
+		if a.closed || a.avatarView != view {
+			a.avatarAnimating = false
+			if view != nil {
+				view.SetAngle(0)
+			}
+			return false
+		}
+		progress := time.Since(a.avatarAnimStart).Seconds() / 0.9
+		if progress >= 1 {
+			view.SetAngle(0)
+			a.avatarAnimating = false
+			return false
+		}
+		view.SetAngle(spinAngle(progress))
+		return true
+	})
 }
 
 // appVersion returns the link-time version or, for development builds, the
@@ -275,6 +469,11 @@ func appVersion() string {
 func (a *app) buildAbout() *gtkui.Box {
 	box := a.page("about")
 
+	a.motif = gtkui.NewMotif(112)
+	a.motif.AddCSSClass("extra-banner")
+	box.Append(a.motif)
+	a.styleMotif()
+
 	project := titledCard(a.tr("about.project"))
 	project.Append(newLabel("Network Inspector", "title-big"))
 	project.Append(newWrapLabel(a.tr("about.description"), ""))
@@ -283,33 +482,60 @@ func (a *app) buildAbout() *gtkui.Box {
 	infoLine(project, a.tr("about.status"), a.tr("about.statusText"))
 	infoLine(project, a.tr("about.platform"), "Linux")
 	infoLine(project, a.tr("about.tech"), "Go, GTK 4, SQLite")
-	repoRow := gtkui.NewBox(false, 8)
-	repoRow.Append(socialButton("https://github.com/dansrubio/dsrnet-sentinel", "web-browser-symbolic", a.tr("about.repo")))
-	project.Append(repoRow)
+	project.Append(socialButton("https://github.com/dansrubio/dsrnet-sentinel",
+		"web-browser-symbolic", a.tr("about.repo")))
 	box.Append(project)
 
 	developer := titledCard(a.tr("about.developer"))
 	devRow := gtkui.NewBox(false, 22)
-	avatar := gtkui.NewBox(true, 0)
-	avatar.AddCSSClass("avatar")
-	avatar.SetHAlignStart()
-	a.avatarSlot = avatar
-	a.avatarChild = nil
-	devRow.Append(avatar)
+	a.avatarBtn = gtkui.NewButton()
+	a.avatarBtn.AddCSSClass("avatar-button")
+	a.avatarBtn.SetHAlignStart()
+	a.avatarView = gtkui.NewAvatar(132)
+	a.avatarView.SetColors(a.theme.Colors["bg"], a.theme.Colors["accent"], a.theme.Colors["text"])
+	a.avatarBtn.SetChild(a.avatarView)
+	a.avatarBtn.SetTooltipText(a.tr("about.avatar"))
+	a.avatarBtn.ConnectClicked(a.clickAvatar)
+	devRow.Append(a.avatarBtn)
+	a.fillAvatar()
 
 	devInfo := gtkui.NewBox(true, 8)
 	devInfo.SetVExpand(true)
 	devInfo.SetHExpand(true)
 	devInfo.Append(newLabel("dansrubio", "title-big"))
 	devInfo.Append(newLabel(a.tr("about.role"), "dim"))
-	links := gtkui.NewFlowBox()
-	links.Append(socialButton("https://github.com/dansrubio", "web-browser-symbolic", a.tr("about.github")))
-	links.Append(socialButton("https://t.me/dansrubio", "mail-send-symbolic", a.tr("about.telegram")))
-	devInfo.Append(links)
+	devInfo.Append(newWrapLabel(a.tr("about.bio"), "dim"))
+	socialRow := gtkui.NewBox(false, 10)
+	socialRow.SetHomogeneous(true)
+	socialRow.AddCSSClass("social-row")
+	socialRow.Append(socialCard("https://github.com/dansrubio", "web-browser-symbolic",
+		a.tr("about.github"), "@dansrubio"))
+	socialRow.Append(socialCard("https://t.me/dansrubio", "mail-send-symbolic",
+		a.tr("about.telegram"), "@dansrubio"))
+	socialRow.Append(socialCard("https://www.instagram.com/dansrubio/", "camera-photo-symbolic",
+		a.tr("about.instagram"), "@dansrubio"))
+	devInfo.Append(socialRow)
+	a.aboutUnlock = newLabel(a.tr("about.extrasUnlocked"), "unlock-badge")
+	a.aboutUnlock.SetHAlignStart()
+	a.aboutUnlock.SetVisible(a.prefs.ExtrasUnlocked)
+	devInfo.Append(a.aboutUnlock)
 	devRow.Append(devInfo)
 	developer.Append(devRow)
-	a.fillAvatar()
 	box.Append(developer)
+
+	features := titledCard(a.tr("about.features"))
+	for _, pair := range [][2]string{
+		{"about.featureCharts", "about.featureChartsText"},
+		{"about.featureDiag", "about.featureDiagText"},
+		{"about.featureLocal", "about.featureLocalText"},
+	} {
+		row := gtkui.NewBox(true, 3)
+		row.AddCSSClass("feature-row")
+		row.Append(newLabel(a.tr(pair[0]), "row-title"))
+		row.Append(newWrapLabel(a.tr(pair[1]), "dim"))
+		features.Append(row)
+	}
+	box.Append(features)
 
 	info := titledCard(a.tr("about.app"))
 	infoLine(info, a.tr("about.version"), appVersion())

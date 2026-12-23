@@ -67,6 +67,11 @@ func TestListProcessesFakeProc(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(root, "notes"), []byte("x"), 0o600); err != nil {
 		t.Fatal(err)
 	}
+	// Process 200 has io counters; others have no readable io file.
+	ioData := "rchar: 999\nread_bytes: 4096\nwrite_bytes: 1024\ncancelled_write_bytes: 7\n"
+	if err := os.WriteFile(filepath.Join(root, "200", "io"), []byte(ioData), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	// Process 200 holds two sockets and one regular file; 300 has no fd dir.
 	fdDir := filepath.Join(root, "200", "fd")
 	if err := os.MkdirAll(fdDir, 0o755); err != nil {
@@ -100,11 +105,26 @@ func TestListProcessesFakeProc(t *testing.T) {
 	if got[0].Connections != 2 {
 		t.Errorf("connections = %d, want 2", got[0].Connections)
 	}
-	if got[1].PID != 100 || got[1].Connections != -1 {
-		t.Errorf("second = %+v, want PID 100 with unknown connections", got[1])
+	if got[0].DiskBytes != 5120 {
+		t.Errorf("disk = %d, want 5120", got[0].DiskBytes)
+	}
+	if got[1].PID != 100 || got[1].Connections != -1 || got[1].DiskBytes != 0 {
+		t.Errorf("second = %+v, want PID 100 with unknown connections and zero disk", got[1])
 	}
 	if got[2].PID != 300 || got[2].Connections != -1 {
 		t.Errorf("third = %+v, want PID 300 with unknown connections", got[2])
+	}
+}
+
+func TestParseProcIO(t *testing.T) {
+	io := "rchar: 500\nwchar: 600\nsyscr: 9\nsyscw: 8\nread_bytes: 100\nwrite_bytes: 250\ncancelled_write_bytes: 99\n"
+	if got := parseProcIO(io); got != 350 {
+		t.Errorf("parseProcIO = %d, want 350", got)
+	}
+	for _, bad := range []string{"", "garbage", "read_bytes: nope\nwrite_bytes: -1\n"} {
+		if got := parseProcIO(bad); got != 0 {
+			t.Errorf("parseProcIO(%q) = %d, want 0", bad, got)
+		}
 	}
 }
 

@@ -15,7 +15,10 @@ func TestPrefsRoundTrip(t *testing.T) {
 	if err != nil || got != defaultPrefs(langEN) {
 		t.Fatalf("missing file: %+v, %v", got, err)
 	}
-	want := prefs{Language: langES, Theme: "dark-green", RefreshSecs: 5, AutoRefresh: false}
+	want := prefs{
+		Language: langES, Theme: "dark-green", RefreshSecs: 10, AutoRefresh: false,
+		Compact: true, ReduceMotion: true, StartPaused: true, ChartFill: false,
+	}
 	if err := want.save(path); err != nil {
 		t.Fatal(err)
 	}
@@ -26,10 +29,10 @@ func TestPrefsRoundTrip(t *testing.T) {
 
 func TestPrefsAllThemes(t *testing.T) {
 	path := filepath.Join(t.TempDir(), prefsFile)
-	for _, base := range themeBases {
+	for _, base := range themeBaseChoices {
 		for _, palette := range paletteChoices {
 			theme := themeID(base, palette)
-			want := prefs{Language: langEN, Theme: theme, RefreshSecs: 2, AutoRefresh: true}
+			want := prefs{Language: langEN, Theme: theme, RefreshSecs: 2, AutoRefresh: true, ChartFill: true}
 			if err := want.save(path); err != nil {
 				t.Fatalf("theme %q: save: %v", theme, err)
 			}
@@ -37,6 +40,23 @@ func TestPrefsAllThemes(t *testing.T) {
 			if err != nil || got != want {
 				t.Errorf("theme %q: got %+v, %v; want %+v", theme, got, err, want)
 			}
+		}
+	}
+}
+
+func TestPrefsExtras(t *testing.T) {
+	path := filepath.Join(t.TempDir(), prefsFile)
+	for _, ex := range extraThemes {
+		want := prefs{
+			Language: langEN, Theme: ex.ID, RefreshSecs: 5, AutoRefresh: true,
+			ChartFill: true, ExtrasUnlocked: true,
+		}
+		if err := want.save(path); err != nil {
+			t.Fatalf("extra %q: save: %v", ex.ID, err)
+		}
+		got, err := loadPrefs(path, langES)
+		if err != nil || got != want {
+			t.Errorf("extra %q: got %+v, %v; want %+v", ex.ID, got, err, want)
 		}
 	}
 }
@@ -50,7 +70,8 @@ func TestPrefsInvalid(t *testing.T) {
 	}
 	write(`{"language":"fr","theme":"neon","refresh_seconds":0}`)
 	if got, err := loadPrefs(path, langES); err != nil || got.Language != langES ||
-		got.Theme != "dark-green" || got.RefreshSecs != defaultRefreshSecs || !got.AutoRefresh {
+		got.Theme != "dark-green" || got.RefreshSecs != defaultRefreshSecs || !got.AutoRefresh ||
+		!got.ChartFill {
 		t.Errorf("bad language/refresh: %+v, %v", got, err)
 	}
 	write(`{"language":"es","theme":"unknown-theme","refresh_seconds":1,"auto_refresh":true}`)
@@ -58,8 +79,9 @@ func TestPrefsInvalid(t *testing.T) {
 		t.Errorf("bad theme: %+v, %v", got, err)
 	}
 	for alias, want := range map[string]string{
-		"light": "light-blue", "dark": "dark-blue", "auto": "light-blue",
-		"oled-matrix": "dark-green", "forest": "dark-green", "sunset": "dark-orange",
+		"light": "light-blue", "dark": "dark-blue", "auto": "auto-blue",
+		"oled": "oled-gray", "oled-matrix": "dark-green", "forest": "dark-green",
+		"sunset": "dark-orange",
 	} {
 		write(`{"language":"es","theme":"` + alias + `","refresh_seconds":1,"auto_refresh":true}`)
 		if got, err := loadPrefs(path, langES); err != nil || got.Theme != want {

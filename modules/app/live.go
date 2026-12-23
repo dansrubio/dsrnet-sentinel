@@ -22,6 +22,7 @@ type liveSnapshot struct {
 	connErr     error
 	procs       []domain.Process
 	procErr     error
+	procNet     map[int]uint64
 	routes      []domain.Route
 	routeErr    error
 	neighbors   []domain.Neighbor
@@ -36,6 +37,7 @@ type liveSnapshot struct {
 type liveReaders struct {
 	connections func(context.Context) ([]domain.Connection, error)
 	processes   func(context.Context) ([]domain.Process, error)
+	processNet  func(context.Context) (map[int]uint64, error)
 	routes      func(context.Context) ([]domain.Route, error)
 	neighbors   func(context.Context) ([]domain.Neighbor, error)
 	wifi        func(context.Context) ([]domain.WifiInterface, error)
@@ -46,6 +48,7 @@ func defaultLiveReaders(prov platform.Provider) liveReaders {
 	r := liveReaders{
 		connections: platform.ListConnections,
 		processes:   platform.ListProcesses,
+		processNet:  platform.ProcessNetworkBytes,
 		routes:      platform.ListRoutes,
 		neighbors:   platform.ListNeighbors,
 	}
@@ -73,6 +76,13 @@ func collectLive(ctx context.Context, readers liveReaders, timeout time.Duration
 		defer wg.Done()
 		snap.procs, snap.procErr = readLive(ctx, timeout, readers.processes)
 	}()
+	if readers.processNet != nil {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			snap.procNet, _ = readLive(ctx, timeout, readers.processNet)
+		}()
+	}
 	go func() {
 		defer wg.Done()
 		snap.routes, snap.routeErr = readLive(ctx, timeout, readers.routes)

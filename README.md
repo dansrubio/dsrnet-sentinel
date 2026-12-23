@@ -16,11 +16,13 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phases 0–8 complete (engine, native GUI, traffic analysis, diagnostics,
+**Phases 0–9 complete (engine, native GUI, traffic analysis, diagnostics,
 Wi-Fi, security, statistics, optimisation and stability, interactivity and
-user experience).** The daemon, CLI and desktop application work with real
-data; Phase 8 added interactive hoverable/pinnable charts, search and sort
-toolbars, copy actions, refresh pause and reorganised pages.
+user experience, themes and customisation).** The daemon, CLI and desktop
+application work with real data; Phase 9 added five brightness-ordered theme
+bases with automatic system mode, 17 accent palettes, extra interface options,
+process charts by RAM/CPU/network/disk with hover highlighting, repaired About
+cards with Instagram, and an avatar easter egg unlocking pop-culture themes.
 
 ## What it does
 
@@ -135,20 +137,27 @@ Wi-Fi page with current links and background network scanning, and a Security
 page with socket classification and explicit observations. The Statistics page
 shows minute/hour/day history with a traffic chart, per-interface and
 per-destination breakdowns, peaks, an explicit note on the limits of persisted
-data and CSV/JSON export. A single Settings page combines refresh, language
-and appearance: a Light or Dark base theme plus nine simple colour
-combinations (Blue, Teal, Green, Purple, Pink, Red, Orange, Yellow and Grey),
-each with a true circular colour swatch, short press feedback and crossfade
-page transitions. Network, Processes and Traffic replace proportional bars
-with clear numeric values, and the process page adds a memory donut chart
-with a side legend and simple numbers; line charts use smooth curves with
-fixed fills and interactive hover/click-pin callouts, and donuts highlight
-the hovered slice. Pages are rearranged around the most useful blocks, with
-search filters for connections, processes, routes, neighbours, devices,
-events, packets, protocols and Wi-Fi networks, process sorting, one-click copy
-chips, a header pause/resume control and a clear-buffer action. Protocols add
-a traffic donut chart with a side legend. The About page shows the
-developer's GitHub profile photo and icon links with the network name. The interface speaks Spanish and English, and preferences are saved in
+data and CSV/JSON export. A single Settings page combines appearance, options, refresh and language:
+five brightness-ordered bases (Light, Sepia, Gray, Dark and OLED pure black)
+plus an Automatic mode that follows the desktop colour scheme, each with 17
+accent palettes, true circular colour swatches and accent-highlighted selected
+options. Extra options include compact density, reduced motion, chart fill,
+start paused and refresh intervals of 1, 2, 5, 10 or 30 seconds. Network,
+Processes and Traffic replace proportional bars with clear numeric values,
+and the process page adds an interactive donut chart selectable by RAM, CPU,
+network or disk with a side legend, while hovering a slice highlights the
+matching process rows in the list; rows show CPU %, network and disk traffic.
+Line charts use smooth curves with fixed fills and interactive hover/click-pin
+callouts, and donuts highlight the hovered slice. Pages are rearranged around
+the most useful blocks, with search filters for connections, processes,
+routes, neighbours, devices, events, packets, protocols and Wi-Fi networks,
+process sorting, one-click copy chips, a header pause/resume control and a
+clear-buffer action. Protocols add a traffic donut chart with a side legend.
+The About page shows a clipped rounded GitHub profile photo, homogeneous
+GitHub, Telegram and Instagram cards, biography and feature cards; tapping the
+developer's photo ten times spins it once and unlocks ten pop-culture themes
+(Matrix, Terminal, Evangelion, Berserk, Naruto, One Piece, Cyberpunk,
+Vaporwave, Dragon Ball and Zelda) with minimalist Cairo-drawn motif banners. The interface speaks Spanish and English, and preferences are saved in
 `gui.json` next to `config.toml`. Snapshots and live host reads (sockets,
 processes, routes, neighbours and Wi-Fi interfaces) run off the GTK thread and
 in parallel with the store load so the interface stays responsive when switching

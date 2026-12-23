@@ -141,15 +141,18 @@ func TestProcessTexts(t *testing.T) {
 	p := domain.Process{
 		PID: 4321, Name: "firefox", State: "S", Threads: 12,
 		RSSBytes: 2 * 1024 * 1024, CPUTime: 1500 * time.Millisecond, Connections: 3,
+		CPUPercent: 2.5, NetBytes: 1536, DiskBytes: 512,
 	}
 	if got, want := langES.processTitle(p), "firefox · PID 4321"; got != want {
 		t.Errorf("title = %q, want %q", got, want)
 	}
-	if got, want := langES.processDetail(p), "CPU 1,5 s · 12 hilos · 3 conexiones"; got != want {
+	if got, want := langES.processDetail(p),
+		"CPU 2,5 % · 1,5 s · Red 1.5 KiB · Disco 512 B · 12 hilos · 3 conexiones"; got != want {
 		t.Errorf("es detail = %q, want %q", got, want)
 	}
 	p.Connections = -1
-	if got, want := langEN.processDetail(p), "CPU 1.5 s · 12 threads · connections not visible"; got != want {
+	if got, want := langEN.processDetail(p),
+		"CPU 2.5 % · 1.5 s · Network 1.5 KiB · Disk 512 B · 12 threads · connections not visible"; got != want {
 		t.Errorf("en detail = %q, want %q", got, want)
 	}
 }

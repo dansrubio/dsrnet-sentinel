@@ -432,16 +432,18 @@ func (l lang) processTitle(p domain.Process) string {
 	return l.t("processes.title", p.Name, p.PID)
 }
 
-// processDetail renders CPU time, threads and open sockets of a process; the
-// socket count is omitted as unknown when it is not readable. Resident memory
-// is shown separately as a simple number in the process row.
+// processDetail renders CPU usage, network and disk traffic, threads and open
+// sockets of a process; resident memory is shown separately as a simple
+// number in the process row. Unknown socket counts are omitted as unknown.
 func (l lang) processDetail(p domain.Process) string {
 	conns := l.t("processes.connsUnknown")
 	if p.Connections >= 0 {
 		conns = l.t("processes.conns", p.Connections)
 	}
 	return joinNonEmpty(" · ",
-		l.t("processes.cpu", l.decimal(p.CPUTime.Seconds())),
+		l.t("processes.cpuUsage", l.decimal(p.CPUPercent), l.decimal(p.CPUTime.Seconds())),
+		l.t("processes.net", dashboard.FormatBytes(p.NetBytes)),
+		l.t("processes.disk", dashboard.FormatBytes(p.DiskBytes)),
 		l.t("processes.threads", p.Threads),
 		conns,
 	)

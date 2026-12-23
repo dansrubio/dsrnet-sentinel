@@ -60,11 +60,15 @@ type processSortMode int
 const (
 	processSortMemory processSortMode = iota
 	processSortCPU
+	processSortNet
+	processSortDisk
 	processSortName
 )
 
 // processSortChoices is the dropdown order of the process sort selector.
-var processSortChoices = []processSortMode{processSortMemory, processSortCPU, processSortName}
+var processSortChoices = []processSortMode{
+	processSortMemory, processSortCPU, processSortNet, processSortDisk, processSortName,
+}
 
 // sortProcesses returns a sorted copy of procs. Memory and CPU time sort
 // descending; names sort case-insensitively ascending.
@@ -73,7 +77,24 @@ func sortProcesses(procs []domain.Process, mode processSortMode) []domain.Proces
 	slices.SortFunc(out, func(a, b domain.Process) int {
 		switch mode {
 		case processSortCPU:
+			if c := cmp.Compare(b.CPUPercent, a.CPUPercent); c != 0 {
+				return c
+			}
 			if c := cmp.Compare(b.CPUTime, a.CPUTime); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(b.RSSBytes, a.RSSBytes); c != 0 {
+				return c
+			}
+		case processSortNet:
+			if c := cmp.Compare(b.NetBytes, a.NetBytes); c != 0 {
+				return c
+			}
+			if c := cmp.Compare(b.RSSBytes, a.RSSBytes); c != 0 {
+				return c
+			}
+		case processSortDisk:
+			if c := cmp.Compare(b.DiskBytes, a.DiskBytes); c != 0 {
 				return c
 			}
 			if c := cmp.Compare(b.RSSBytes, a.RSSBytes); c != 0 {

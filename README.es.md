@@ -17,12 +17,14 @@ sino el motor.
 
 ## Estado
 
-**Fases 0–8 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
+**Fases 0–9 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
 Wi-Fi, seguridad, estadísticas, optimización y estabilidad, interactividad y
-experiencia de usuario).** El demonio, el CLI y la aplicación de escritorio
-funcionan con datos reales; la fase 8 añadió gráficas interactivas con cursor
-y fijado, barras de búsqueda y ordenación, acciones de copia, pausa del
-refresco y páginas reorganizadas.
+experiencia de usuario, temas y personalización).** El demonio, el CLI y la
+aplicación de escritorio funcionan con datos reales; la fase 9 añadió cinco
+bases ordenadas por luminosidad con modo automático del sistema, 17 paletas de
+acento, más opciones de interfaz, gráfica de procesos por RAM/CPU/red/disco con
+resaltado enlazado, tarjetas de Acerca de corregidas con Instagram y un easter
+egg en el avatar que desbloquea temas de cultura popular.
 
 ## Qué hace
 
@@ -147,22 +149,30 @@ con clasificación de sockets y observaciones explícitas. La página
 Estadísticas muestra el histórico por minuto/hora/día con gráfica de tráfico,
 desglose por interfaz y destino, picos, una nota explícita sobre los límites
 de los datos persistidos y exportación CSV/JSON. Una única página
-Configuración reúne actualización, idioma y apariencia: un tema base Claro u
-Oscuro y nueve combinaciones de color sencillas (Azul, Turquesa, Verde,
-Morado, Rosa, Rojo, Naranja, Amarillo y Gris), cada una con un círculo de
-color dibujado de verdad, respuesta breve al pulsar y transiciones de fundido
-entre paneles. Red, Procesos y Tráfico sustituyen las barras proporcionales
-por valores numéricos claros, y la página de procesos añade una gráfica
-circular de memoria con leyenda al lado y números simples; las gráficas de
-líneas usan curvas suaves con relleno corregido y datos interactivos al pasar
-el cursor o fijar con un clic, y las circulares resaltan la porción bajo el
-cursor. Las páginas se reorganizan en torno a los bloques más útiles, con
-buscador en conexiones, procesos, rutas, vecinos, dispositivos, eventos,
-paquetes, protocolos y redes Wi-Fi, ordenación de procesos, botones de copia,
-pausa/reanudar en la cabecera y vaciado del búfer. Protocolos añade una
-gráfica circular de tráfico con leyenda lateral. La página Acerca de muestra
-la foto de perfil de GitHub del desarrollador y enlaces con icono y el nombre
-de la red. La interfaz está en español e inglés y las preferencias se
+Configuración reúne apariencia, opciones, actualización e idioma: cinco bases
+ordenadas por luminosidad (Claro, Sepia, Gris, Oscuro y OLED negro puro) más
+un modo Automático que sigue el esquema de color del sistema, cada una con 17
+paletas de acento, círculos de color reales y opciones seleccionadas resaltadas
+con el color de acento. Entre las opciones nuevas están la interfaz compacta,
+reducir animaciones, relleno bajo las gráficas, iniciar en pausa e intervalos
+de refresco de 1, 2, 5, 10 o 30 segundos. Red, Procesos y Tráfico sustituyen
+las barras proporcionales por valores numéricos claros, y la página de procesos
+añade una gráfica circular interactiva seleccionable por RAM, CPU, red o disco
+con leyenda al lado; al pasar el cursor por una porción se resaltan en la lista
+los procesos correspondientes y cada fila muestra CPU %, red y disco. Las
+gráficas de líneas usan curvas suaves con relleno corregido y datos
+interactivos al pasar el cursor o fijar con un clic, y las circulares resaltan
+la porción bajo el cursor. Las páginas se reorganizan en torno a los bloques
+más útiles, con buscador en conexiones, procesos, rutas, vecinos,
+dispositivos, eventos, paquetes, protocolos y redes Wi-Fi, ordenación de
+procesos, botones de copia, pausa/reanudar en la cabecera y vaciado del búfer.
+Protocolos añade una gráfica circular de tráfico con leyenda lateral. La
+página Acerca de muestra la foto de perfil de GitHub recortada en un marco
+redondeado, tarjetas homogéneas de GitHub, Telegram e Instagram, biografía y
+tarjetas de funciones; pulsar diez veces la foto del desarrollador la hace
+girar una vuelta y desbloquea diez temas de cultura popular (Matrix, Terminal,
+Evangelion, Berserk, Naruto, One Piece, Cyberpunk, Vaporwave, Dragon Ball y
+Zelda) con bandas minimalistas dibujadas con Cairo. La interfaz está en español e inglés y las preferencias se
 guardan en `gui.json` junto a `config.toml`. Los snapshots y las lecturas vivas
 del host (sockets, procesos, rutas, vecinos e interfaces Wi-Fi) se ejecutan
 fuera del hilo GTK y en paralelo con la carga del almacén para que la interfaz

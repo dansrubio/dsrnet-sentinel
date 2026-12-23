@@ -16,6 +16,7 @@ extern void goCheckToggled(void *data);
 extern gboolean goCloseRequest(void *data);
 extern gboolean goTick(void *data);
 extern gboolean goIdle(void *data);
+extern gboolean goFrame(void *data);
 extern void goDrawChart(void *data, cairo_t *cr, int width, int height);
 extern void goDrawDot(void *data, cairo_t *cr, int width, int height);
 extern void goDrawDonut(void *data, cairo_t *cr, int width, int height);
@@ -33,6 +34,8 @@ static gboolean close_cb(GtkWindow *win, void *data) { return goCloseRequest(dat
 static gboolean tick_cb(void *data) { return goTick(data); }
 static gboolean idle_cb(void *data) { return goIdle(data); }
 static guint add_idle(guint id) { return g_idle_add(idle_cb, GUINT_TO_POINTER(id)); }
+static gboolean frame_cb(void *data) { return goFrame(data); }
+static guint add_frame(guint id) { return g_timeout_add(16, frame_cb, GUINT_TO_POINTER(id)); }
 static void chart_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
 	goDrawChart(data, cr, width, height);
 }
@@ -454,18 +457,373 @@ static void draw_chart(cairo_t *cr, int width, int height,
 	}
 }
 static int system_prefers_dark(void) {
-	gboolean dark = FALSE;
+	GSettingsSchemaSource *src = g_settings_schema_source_get_default();
+	if (src != NULL) {
+		GSettingsSchema *schema = g_settings_schema_source_lookup(src, "org.gnome.desktop.interface", TRUE);
+		if (schema != NULL) {
+			if (g_settings_schema_has_key(schema, "color-scheme")) {
+				GSettings *settings = g_settings_new("org.gnome.desktop.interface");
+				char *scheme = g_settings_get_string(settings, "color-scheme");
+				int result = -1;
+				if (g_strcmp0(scheme, "prefer-dark") == 0) result = 1;
+				else if (g_strcmp0(scheme, "prefer-light") == 0) result = 0;
+				g_free(scheme);
+				g_object_unref(settings);
+				if (result >= 0) {
+					g_settings_schema_unref(schema);
+					return result;
+				}
+			}
+			g_settings_schema_unref(schema);
+		}
+	}
 	char *theme = NULL;
-	g_object_get(gtk_settings_get_default(),
-		"gtk-application-prefer-dark-theme", &dark, "gtk-theme-name", &theme, NULL);
+	g_object_get(gtk_settings_get_default(), "gtk-theme-name", &theme, NULL);
+	int result = 0;
 	if (theme != NULL) {
 		char *lower = g_ascii_strdown(theme, -1);
-		dark = dark || g_str_has_suffix(lower, "dark");
+		result = strstr(lower, "dark") != NULL;
 		g_free(lower);
 		g_free(theme);
 	}
-	return dark;
+	return result;
 }
+typedef struct {
+	guchar *pixels;
+	int tex_w;
+	int tex_h;
+	double angle;
+	double bg[3];
+	double accent[3];
+	double text[3];
+} AvatarData;
+
+static void avatar_data_free(gpointer data) {
+	AvatarData *d = (AvatarData *)data;
+	if (d == NULL) return;
+	g_free(d->pixels);
+	g_free(d);
+}
+
+static void avatar_round_path(cairo_t *cr, double x, double y, double w, double h, double r) {
+	if (r > w / 2.0) r = w / 2.0;
+	if (r > h / 2.0) r = h / 2.0;
+	cairo_new_sub_path(cr);
+	cairo_arc(cr, x + w - r, y + r, r, -1.5707963267948966, 0);
+	cairo_arc(cr, x + w - r, y + h - r, r, 0, 1.5707963267948966);
+	cairo_arc(cr, x + r, y + h - r, r, 1.5707963267948966, 3.141592653589793);
+	cairo_arc(cr, x + r, y + r, r, 3.141592653589793, 4.71238898038469);
+	cairo_close_path(cr);
+}
+
+static void avatar_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
+	(void)area;
+	AvatarData *d = (AvatarData *)data;
+	if (d == NULL) return;
+	double side = width < height ? width : height;
+	if (side <= 4.0) return;
+	double r = side / 2.0 - 1.0;
+	double cx = width / 2.0;
+	double cy = height / 2.0;
+	cairo_save(cr);
+	avatar_round_path(cr, cx - r, cy - r, r * 2.0, r * 2.0, r * 0.42);
+	cairo_clip(cr);
+	cairo_set_source_rgba(cr, d->bg[0], d->bg[1], d->bg[2], 1.0);
+	cairo_paint(cr);
+	if (d->pixels != NULL && d->tex_w > 0 && d->tex_h > 0) {
+		int tw = d->tex_w;
+		int th = d->tex_h;
+		double scale = (double)side / (double)(tw < th ? tw : th);
+		double dw = tw * scale;
+		double dh = th * scale;
+		cairo_surface_t *surface = cairo_image_surface_create_for_data(
+			d->pixels, CAIRO_FORMAT_ARGB32, tw, th, tw * 4);
+		cairo_save(cr);
+		cairo_translate(cr, cx, cy);
+		cairo_rotate(cr, d->angle * 3.141592653589793 / 180.0);
+		cairo_translate(cr, -dw / 2.0, -dh / 2.0);
+		cairo_scale(cr, scale, scale);
+		cairo_set_source_surface(cr, surface, 0, 0);
+		cairo_rectangle(cr, 0, 0, tw, th);
+		cairo_fill(cr);
+		cairo_restore(cr);
+		cairo_surface_destroy(surface);
+	} else {
+		cairo_set_source_rgba(cr, d->accent[0], d->accent[1], d->accent[2], 0.85);
+		cairo_arc(cr, cx, cy - r * 0.20, r * 0.25, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_arc(cr, cx, cy + r * 0.92, r * 0.57, 3.141592653589793, 6.283185307179586);
+		cairo_fill(cr);
+	}
+	cairo_restore(cr);
+	cairo_save(cr);
+	avatar_round_path(cr, cx - r, cy - r, r * 2.0, r * 2.0, r * 0.42);
+	cairo_set_source_rgba(cr, d->accent[0], d->accent[1], d->accent[2], 0.75);
+	cairo_set_line_width(cr, 2.0);
+	cairo_stroke(cr);
+	cairo_restore(cr);
+}
+
+static GtkWidget *new_avatar_widget(int size) {
+	GtkWidget *w = gtk_drawing_area_new();
+	gtk_widget_set_halign(w, GTK_ALIGN_START);
+	gtk_widget_set_valign(w, GTK_ALIGN_START);
+	gtk_widget_set_size_request(w, size, size);
+	gtk_widget_set_hexpand(w, FALSE);
+	gtk_widget_set_vexpand(w, FALSE);
+	gtk_widget_set_overflow(w, GTK_OVERFLOW_HIDDEN);
+	AvatarData *d = g_new0(AvatarData, 1);
+	d->bg[0] = 0.12; d->bg[1] = 0.16; d->bg[2] = 0.22;
+	d->accent[0] = 0.23; d->accent[1] = 0.51; d->accent[2] = 0.96;
+	d->text[0] = 0.9; d->text[1] = 0.92; d->text[2] = 0.96;
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), avatar_draw_cb, d, NULL);
+	g_object_set_data_full(G_OBJECT(w), "avatar-data", d, avatar_data_free);
+	return w;
+}
+
+static int avatar_set_file(void *w, const char *path) {
+	AvatarData *d = g_object_get_data(G_OBJECT(w), "avatar-data");
+	if (d == NULL || path == NULL || path[0] == '\0') return 0;
+	GError *err = NULL;
+	GFile *file = g_file_new_for_path(path);
+	GdkTexture *texture = gdk_texture_new_from_file(file, &err);
+	g_object_unref(file);
+	if (texture == NULL) {
+		if (err != NULL) g_error_free(err);
+		return 0;
+	}
+	int tw = gdk_texture_get_width(texture);
+	int th = gdk_texture_get_height(texture);
+	if (tw <= 0 || th <= 0) {
+		g_object_unref(texture);
+		return 0;
+	}
+	guchar *pixels = g_try_malloc_n((gsize)tw * (gsize)th, 4);
+	if (pixels == NULL) {
+		g_object_unref(texture);
+		return 0;
+	}
+	gdk_texture_download(texture, pixels, (gsize)tw * 4);
+	g_object_unref(texture);
+	g_free(d->pixels);
+	d->pixels = pixels;
+	d->tex_w = tw;
+	d->tex_h = th;
+	gtk_widget_queue_draw((GtkWidget *)w);
+	return 1;
+}
+
+static void avatar_set_angle(void *w, double angle) {
+	AvatarData *d = g_object_get_data(G_OBJECT(w), "avatar-data");
+	if (d == NULL) return;
+	d->angle = angle;
+	gtk_widget_queue_draw((GtkWidget *)w);
+}
+
+static void avatar_set_colors(void *w, double br, double bg, double bb,
+		double ar, double ag, double ab, double tr, double tg, double tb) {
+	AvatarData *d = g_object_get_data(G_OBJECT(w), "avatar-data");
+	if (d == NULL) return;
+	d->bg[0] = br; d->bg[1] = bg; d->bg[2] = bb;
+	d->accent[0] = ar; d->accent[1] = ag; d->accent[2] = ab;
+	d->text[0] = tr; d->text[1] = tg; d->text[2] = tb;
+	gtk_widget_queue_draw((GtkWidget *)w);
+}
+
+typedef struct {
+	char *kind;
+	double accent[3];
+	double text[3];
+	double surface[3];
+	double bg[3];
+} MotifData;
+
+static void motif_data_free(gpointer data) {
+	MotifData *d = (MotifData *)data;
+	if (d == NULL) return;
+	g_free(d->kind);
+	g_free(d);
+}
+
+static void motif_line(cairo_t *cr, double x1, double y1, double x2, double y2) {
+	cairo_move_to(cr, x1, y1);
+	cairo_line_to(cr, x2, y2);
+	cairo_stroke(cr);
+}
+
+static void motif_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
+	(void)area;
+	MotifData *d = (MotifData *)data;
+	if (d == NULL || width < 20 || height < 20) return;
+	const char *kind = d->kind != NULL ? d->kind : "";
+	double pad = 2.0;
+	avatar_round_path(cr, pad, pad, width - 2 * pad, height - 2 * pad, 13.0);
+	cairo_clip_preserve(cr);
+	cairo_set_source_rgba(cr, d->surface[0], d->surface[1], d->surface[2], 1.0);
+	cairo_fill_preserve(cr);
+	cairo_set_source_rgba(cr, d->accent[0], d->accent[1], d->accent[2], 0.30);
+	cairo_set_line_width(cr, 1.0);
+	cairo_stroke(cr);
+	double ac[3] = {d->accent[0], d->accent[1], d->accent[2]};
+	double tx[3] = {d->text[0], d->text[1], d->text[2]};
+	double cx = width * 0.5;
+	double cy = height * 0.5;
+	if (strcmp(kind, "matrix") == 0) {
+		for (int col = 0; col * 22 + 14 < width; col++) {
+			double x = 14 + col * 22;
+			for (int row = 0; row < height; row += 16) {
+				double len = 5 + ((col * 7 + row * 3) % 9);
+				double alpha = 0.18 + 0.50 * ((col + row / 16) % 4) / 3.0;
+				cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], alpha);
+				cairo_rectangle(cr, x, row + 4, 3.0, len);
+				cairo_fill(cr);
+			}
+		}
+	} else if (strcmp(kind, "terminal") == 0) {
+		for (int y = 4; y < height; y += 4) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.08);
+			motif_line(cr, 0, y, width, y);
+		}
+		cairo_select_font_face(cr, "Monospace", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+		cairo_set_font_size(cr, 34.0);
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.85);
+		cairo_move_to(cr, width * 0.10, cy + 12);
+		cairo_show_text(cr, ">_");
+		cairo_rectangle(cr, width * 0.10 + 60, cy - 14, 14, 28);
+		cairo_fill(cr);
+	} else if (strcmp(kind, "evangelion") == 0) {
+		for (int i = 0; i < 5; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.20 + i * 0.12);
+			cairo_set_line_width(cr, 1.5 + i);
+			cairo_arc(cr, width * 0.72, cy, 20 + i * 17, 0, 6.283185307179586);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.55);
+		cairo_set_line_width(cr, 1.0);
+		for (int i = 0; i < 4; i++) motif_line(cr, 0, 22 + i * 20, width * 0.35, 0);
+	} else if (strcmp(kind, "berserk") == 0) {
+		for (int i = 0; i < 6; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.18 + (i % 3) * 0.12);
+			cairo_set_line_width(cr, 6.0 - (i % 3) * 2.0);
+			motif_line(cr, 8 + i * width / 7.0, height, 50 + i * width / 7.0, 0);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.35);
+		cairo_set_line_width(cr, 1.0);
+		for (int y = 10; y < height; y += 18) motif_line(cr, width * 0.55, y, width, y + 8);
+	} else if (strcmp(kind, "naruto") == 0) {
+		cairo_set_line_width(cr, 5.0);
+		for (int i = 0; i < 6; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.22 + 0.09 * (5 - i));
+			double rr = 14 + i * 15;
+			cairo_arc(cr, width * 0.66, cy, rr, -0.4 + i * 0.25, 4.3 + i * 0.25);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.25);
+		cairo_set_line_width(cr, 1.0);
+		for (int i = 0; i < 5; i++) motif_line(cr, 0, cy + i * 12, width * 0.28, cy - 20 + i * 12);
+	} else if (strcmp(kind, "onepiece") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.75);
+		cairo_arc(cr, width * 0.78, height * 0.28, 18, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_line_width(cr, 2.0);
+		for (int i = 0; i < 4; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.55 - i * 0.10);
+			double y = height * 0.50 + i * 15;
+			cairo_move_to(cr, 0, y);
+			for (double x = 0; x <= width; x += 14) {
+				cairo_line_to(cr, x, y + 6 * ((int)(x / 28) % 2 == 0 ? -1 : 1));
+			}
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.18);
+		cairo_set_line_width(cr, 1.0);
+		for (int i = 0; i < 3; i++) motif_line(cr, 30 + i * 28, 0, 10 + i * 28, height);
+	} else if (strcmp(kind, "cyberpunk") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.72);
+		cairo_arc(cr, width * 0.78, height * 0.42, 24, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.30);
+		cairo_set_line_width(cr, 1.0);
+		for (int y = (int)(height * 0.58); y < height; y += 12) motif_line(cr, 0, y, width, y);
+		for (int i = -4; i <= 4; i++) motif_line(cr, width * 0.5 + i * 28, height * 0.58, width * 0.5 + i * 90, height);
+		motif_line(cr, 0, height * 0.58, width, height * 0.58);
+	} else if (strcmp(kind, "vaporwave") == 0) {
+		for (int i = 0; i < 6; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.65 - i * 0.09);
+			cairo_rectangle(cr, width * 0.5 - 54, 14 + i * 10, 108, 6);
+			cairo_fill(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.28);
+		cairo_set_line_width(cr, 1.0);
+		for (int i = -5; i <= 5; i++) motif_line(cr, width * 0.5 + i * 22, height * 0.55, width * 0.5 + i * 80, height);
+		for (int y = (int)(height * 0.62); y < height; y += 10) motif_line(cr, 0, y, width, y);
+	} else if (strcmp(kind, "dragonball") == 0) {
+		for (int i = 0; i < 5; i++) {
+			double bx = width * (0.12 + i * 0.19);
+			double by = cy + (i % 2 == 0 ? -10 : 14);
+			double rr = 12 + (i % 2) * 5;
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.72);
+			cairo_arc(cr, bx, by, rr, 0, 6.283185307179586);
+			cairo_fill(cr);
+			cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.75);
+			cairo_arc(cr, bx, by, 3.0, 0, 6.283185307179586);
+			cairo_fill(cr);
+		}
+	} else if (strcmp(kind, "zelda") == 0) {
+		cairo_set_line_width(cr, 2.0);
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.70);
+		double s = 34.0;
+		for (int i = 0; i < 3; i++) {
+			double ox = width * 0.5 + (i == 1 ? -s / 2 : (i == 2 ? s / 2 : 0));
+			double oy = cy + (i == 0 ? -s / 2 : s / 2) - 4;
+			cairo_move_to(cr, ox, oy - s / 2);
+			cairo_line_to(cr, ox + s / 2, oy + s / 2);
+			cairo_line_to(cr, ox - s / 2, oy + s / 2);
+			cairo_close_path(cr);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.18);
+		for (int i = 1; i < 8; i++) motif_line(cr, i * width / 8.0, 0, i * width / 8.0 + 12, height);
+	} else {
+		for (int i = -2; i < 12; i++) {
+			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.22);
+			cairo_set_line_width(cr, 2.0);
+			motif_line(cr, i * 34, height, i * 34 + 80, 0);
+		}
+	}
+}
+
+static GtkWidget *new_motif_widget(int height) {
+	GtkWidget *w = gtk_drawing_area_new();
+	gtk_widget_set_hexpand(w, TRUE);
+	gtk_widget_set_vexpand(w, FALSE);
+	gtk_widget_set_size_request(w, -1, height);
+	gtk_widget_set_overflow(w, GTK_OVERFLOW_HIDDEN);
+	MotifData *d = g_new0(MotifData, 1);
+	d->kind = g_strdup("pattern");
+	d->surface[0] = 0.1; d->surface[1] = 0.14; d->surface[2] = 0.2;
+	d->bg[0] = 0.06; d->bg[1] = 0.09; d->bg[2] = 0.13;
+	d->accent[0] = 0.2; d->accent[1] = 0.5; d->accent[2] = 0.95;
+	d->text[0] = 0.9; d->text[1] = 0.92; d->text[2] = 0.96;
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), motif_draw_cb, d, NULL);
+	g_object_set_data_full(G_OBJECT(w), "motif-data", d, motif_data_free);
+	return w;
+}
+
+static void motif_set(void *w, const char *kind,
+		double ar, double ag, double ab, double tr, double tg, double tb,
+		double sr, double sg, double sb, double br, double bg, double bb) {
+	MotifData *d = g_object_get_data(G_OBJECT(w), "motif-data");
+	if (d == NULL) return;
+	g_free(d->kind);
+	d->kind = g_strdup(kind != NULL ? kind : "pattern");
+	d->accent[0] = ar; d->accent[1] = ag; d->accent[2] = ab;
+	d->text[0] = tr; d->text[1] = tg; d->text[2] = tb;
+	d->surface[0] = sr; d->surface[1] = sg; d->surface[2] = sb;
+	d->bg[0] = br; d->bg[1] = bg; d->bg[2] = bb;
+	gtk_widget_queue_draw((GtkWidget *)w);
+}
+
 static void set_prefer_dark(gboolean dark) {
 	g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
 }
@@ -581,6 +939,48 @@ func IdleAdd(f func()) {
 	C.add_idle(C.guint(id))
 }
 
+var (
+	frameMu  sync.Mutex
+	frameFns = make(map[uint32]func() bool)
+	frameSeq uint32
+)
+
+//export goFrame
+func goFrame(data unsafe.Pointer) C.gboolean {
+	id := uint32(uintptr(data))
+	frameMu.Lock()
+	fn := frameFns[id]
+	if fn == nil {
+		frameMu.Unlock()
+		return C.FALSE
+	}
+	frameMu.Unlock()
+	if fn() {
+		return C.TRUE
+	}
+	frameMu.Lock()
+	delete(frameFns, id)
+	frameMu.Unlock()
+	return C.FALSE
+}
+
+// FrameAdd runs f about once per 60 Hz frame until it returns false. It is
+// used for short animations such as the About avatar spin.
+func FrameAdd(f func() bool) {
+	if f == nil {
+		return
+	}
+	frameMu.Lock()
+	frameSeq++
+	if frameSeq == 0 {
+		frameSeq++
+	}
+	id := frameSeq
+	frameFns[id] = f
+	frameMu.Unlock()
+	C.add_frame(C.guint(id))
+}
+
 // chartStates holds the data of every chart widget, keyed by its pointer.
 var chartStates = make(map[unsafe.Pointer]*chartState)
 
@@ -641,6 +1041,9 @@ func goDonutMotion(data unsafe.Pointer, x, y C.double, width, height C.int) {
 	if idx != st.hover {
 		st.hover = idx
 		C.queue_redraw_widget((*C.GtkWidget)(data))
+		if st.onHover != nil {
+			st.onHover(idx)
+		}
 	}
 }
 
@@ -652,6 +1055,9 @@ func goDonutLeave(data unsafe.Pointer) {
 	}
 	st.hover = -1
 	C.queue_redraw_widget((*C.GtkWidget)(data))
+	if st.onHover != nil {
+		st.onHover(-1)
+	}
 }
 
 // DonutSliceAt returns the slice under (x, y) inside a square donut chart of
@@ -895,7 +1301,8 @@ func (w *Widget) SetSizeRequest(width, height int) {
 // SetHAlignStart keeps the widget at its natural width, on the left.
 func (w *Widget) SetHAlignStart() { C.gtk_widget_set_halign(w.c(), C.GTK_ALIGN_START) }
 
-// SystemPrefersDark reports whether the desktop settings ask for a dark theme.
+// SystemPrefersDark reports whether the desktop settings ask for a dark theme,
+// reading the desktop colour scheme without being fooled by SetPreferDark.
 func SystemPrefersDark() bool { return C.system_prefers_dark() != 0 }
 
 // SetPreferDark selects the dark or light variant of the system theme.
@@ -1434,6 +1841,12 @@ func (c *Chart) SetSeries(first, second []float64, max float64) {
 	C.queue_redraw_widget(c.c())
 }
 
+// SetFilled enables or disables the translucent area below each line.
+func (c *Chart) SetFilled(filled bool) {
+	c.state.filled = filled
+	C.queue_redraw_widget(c.c())
+}
+
 // SetColors changes the line colours and grid colour from "#rrggbb" strings.
 func (c *Chart) SetColors(firstHex, secondHex, gridHex string) {
 	c.state.firstColor = parseHexColor(firstHex)
@@ -1505,6 +1918,7 @@ type donutState struct {
 	center      string
 	hover       int
 	hoverLabels []string
+	onHover     func(int)
 }
 
 // rebuildColors expands palette over the current slices so SetSlices and
@@ -1548,7 +1962,11 @@ func NewDonutChart(size int) *DonutChart {
 func (d *DonutChart) SetSlices(values []float64, center string) {
 	d.state.slices = append([]float64(nil), values...)
 	d.state.center = center
+	wasHover := d.state.hover
 	d.state.hover = -1
+	if wasHover >= 0 && d.state.onHover != nil {
+		d.state.onHover(-1)
+	}
 	d.state.rebuildColors()
 	C.queue_redraw_widget(d.c())
 }
@@ -1568,6 +1986,64 @@ func (d *DonutChart) SetColors(colors []string, textHex, trackHex string) {
 	d.state.trackColor = parseHexColor(trackHex)
 	d.state.rebuildColors()
 	C.queue_redraw_widget(d.c())
+}
+
+// SetOnHover registers a callback invoked when the hovered slice changes,
+// with the slice index or -1 when the pointer leaves the ring.
+func (d *DonutChart) SetOnHover(f func(int)) { d.state.onHover = f }
+
+// Avatar is a clipped square portrait widget that can load a file, rotate for
+// the easter egg animation and fall back to a simple silhouette.
+type Avatar struct{ Widget }
+
+// NewAvatar creates a square portrait of size pixels.
+func NewAvatar(size int) *Avatar {
+	return &Avatar{Widget{p: unsafe.Pointer(C.new_avatar_widget(C.int(size)))}}
+}
+
+// Load replaces the portrait image with the file at path; false keeps the
+// current image or silhouette when decoding fails.
+func (a *Avatar) Load(path string) bool {
+	if path == "" {
+		return false
+	}
+	cp := cString(path)
+	defer freeString(cp)
+	return C.avatar_set_file(a.p, cp) != 0
+}
+
+// SetAngle rotates the clipped portrait image by degrees.
+func (a *Avatar) SetAngle(deg float64) { C.avatar_set_angle(a.p, C.double(deg)) }
+
+// SetColors changes the fallback silhouette, background and text colours.
+func (a *Avatar) SetColors(bgHex, accentHex, textHex string) {
+	bg, accent, text := parseHexColor(bgHex), parseHexColor(accentHex), parseHexColor(textHex)
+	C.avatar_set_colors(a.p,
+		C.double(bg[0]), C.double(bg[1]), C.double(bg[2]),
+		C.double(accent[0]), C.double(accent[1]), C.double(accent[2]),
+		C.double(text[0]), C.double(text[1]), C.double(text[2]))
+}
+
+// Motif is a wide minimalist wallpaper-like banner drawn with Cairo for
+// unlockable extra themes.
+type Motif struct{ Widget }
+
+// NewMotif creates a motif banner of height pixels.
+func NewMotif(height int) *Motif {
+	return &Motif{Widget{p: unsafe.Pointer(C.new_motif_widget(C.int(height)))}}
+}
+
+// SetMotif selects the pattern and updates its colours from "#rrggbb" values.
+func (m *Motif) SetMotif(kind, accentHex, textHex, surfaceHex, bgHex string) {
+	ac, tx := parseHexColor(accentHex), parseHexColor(textHex)
+	sf, bg := parseHexColor(surfaceHex), parseHexColor(bgHex)
+	ck := cString(kind)
+	defer freeString(ck)
+	C.motif_set(m.p, ck,
+		C.double(ac[0]), C.double(ac[1]), C.double(ac[2]),
+		C.double(tx[0]), C.double(tx[1]), C.double(tx[2]),
+		C.double(sf[0]), C.double(sf[1]), C.double(sf[2]),
+		C.double(bg[0]), C.double(bg[1]), C.double(bg[2]))
 }
 
 // parseHexColor turns "#rrggbb" into normalised RGB channels.

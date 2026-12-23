@@ -25,7 +25,8 @@ func (fakeWifiInspector) Scan(context.Context, string) ([]domain.WifiNetwork, er
 
 func TestDefaultLiveReaders(t *testing.T) {
 	none := defaultLiveReaders(platform.Provider{})
-	if none.connections == nil || none.processes == nil || none.routes == nil || none.neighbors == nil {
+	if none.connections == nil || none.processes == nil || none.routes == nil ||
+		none.neighbors == nil || none.processNet == nil {
 		t.Error("default live readers are missing a host reader")
 	}
 	if none.wifi != nil {

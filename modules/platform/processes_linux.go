@@ -62,6 +62,7 @@ func listProcesses(ctx context.Context, root string) ([]domain.Process, error) {
 		proc.PID = pid
 		proc.RSSBytes *= pageSize
 		proc.Connections = countSockets(filepath.Join(procDir, "fd"))
+		proc.DiskBytes = readProcIO(filepath.Join(procDir, "io"))
 		procs = append(procs, proc)
 	}
 	slices.SortStableFunc(procs, func(a, b domain.Process) int {
@@ -105,6 +106,31 @@ func parseProcStat(line string) (domain.Process, bool) {
 		RSSBytes: rss,
 		CPUTime:  time.Duration(ticks) * time.Second / userHZ,
 	}, true
+}
+
+// readProcIO returns the bytes read plus written by a process, or 0 when the
+// io file is unavailable (normally another user's process).
+func readProcIO(path string) uint64 {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return 0
+	}
+	return parseProcIO(string(data))
+}
+
+// parseProcIO sums read_bytes and write_bytes from a /proc/<pid>/io file.
+func parseProcIO(text string) uint64 {
+	var total uint64
+	for _, line := range strings.Split(text, "\n") {
+		key, value, ok := strings.Cut(strings.TrimSpace(line), ":")
+		if !ok || (key != "read_bytes" && key != "write_bytes") {
+			continue
+		}
+		if n, err := strconv.ParseUint(strings.TrimSpace(value), 10, 64); err == nil {
+			total += n
+		}
+	}
+	return total
 }
 
 // countSockets counts the socket file descriptors of a process, or returns
