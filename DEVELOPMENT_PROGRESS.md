@@ -1054,6 +1054,11 @@ Pasos completados:
    reglas CSS de transparencia `.extra-theme` y `alpha()`, paridad ES/EN y
    preferencias; `make headers vet test build app`, `go vet`/`go test -race`
    de la app, compilaciones cruzadas y `git diff --check`.
+7. **Mantenimiento DNS:** `SystemDNS.Lookup` comprueba también el reloj frente
+   a la fecha límite del contexto padre cuando el socket deja de esperar unas
+   micras antes de que el temporizador marque `ctx.Done()`, de modo que
+   `TestLookupCanceledWhileWaiting` devuelve `context.DeadlineExceeded` de
+   forma determinista (100 ejecuciones con `-race` superadas).
 
 ## 9. Estado actual del proyecto
 

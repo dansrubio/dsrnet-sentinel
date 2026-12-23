@@ -66,8 +66,13 @@ func (r *SystemDNS) Lookup(ctx context.Context, host, resolver string) (domain.D
 	}
 	result.Err = err.Error()
 	// Look at the parent context: our own timeout is a failed lookup, not a cancel.
+	// A parent deadline can fire on the socket slightly before the context timer
+	// marks it done, so also check the wall clock against the deadline.
 	if ctxErr := ctx.Err(); ctxErr != nil {
 		return result, ctxErr
+	}
+	if deadline, ok := ctx.Deadline(); ok && !time.Now().Before(deadline) {
+		return result, context.DeadlineExceeded
 	}
 	return result, nil
 }
