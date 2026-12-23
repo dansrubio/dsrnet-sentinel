@@ -5,10 +5,10 @@
 > herramienta se marca como completada sin implementación real probada.
 
 - **Última actualización:** 2026-12-22
-- **Fase actual:** Fase 6 — Estadísticas (completada); fases 1–6 completadas
-- **Última tarea completada:** Fase 6 (estadísticas históricas, picos, exportación CSV/JSON y CLI `sentinel stats`), bloqueo de la UI corregido, 40 temas con animaciones, Configuración unificada y Acerca de con foto de GitHub y enlaces
-- **Herramienta en desarrollo:** Ninguna (Fase 6 completada; pendiente iniciar Fase 7)
-- **Próxima acción concreta:** Fase 7 — Optimización y estabilidad: pruebas completas, memoria, permisos y documentación final
+- **Fase actual:** Fase 7 — Optimización y estabilidad (completada); fases 0–7 completadas
+- **Última tarea completada:** Fase 7 (PCAP en flujo con cola acotada, lecturas vivas fuera del hilo GTK, guarda de secuencia en Wi-Fi, documentación de permisos/privacidad/CLI/instalación y verificación completa); antes: Fase 6, bloqueo de UI corregido, 40 temas con animaciones, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Herramienta en desarrollo:** Ninguna (todas las fases 0–7 completadas)
+- **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
 ---
 
@@ -72,6 +72,9 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
   - `main.go`: abre config + store de solo lectura (igual que el CLI).
   - `window.go`: ventana, sidebar/pestañas, refresco central en segundo plano,
     avatar de GitHub, transición entre páginas, CSS y aplicación de temas.
+  - `live.go`: recolección concurrente en segundo plano de sockets, procesos,
+    rutas, vecinos e interfaces Wi-Fi (timeout de 3 s por fuente), en paralelo
+    con la apertura/carga del store; la GUI solo renderiza el snapshot recibido.
   - `sections.go`: builders y actualización de cada sección (widgets reutilizados).
   - `settings.go`: páginas Configuración (actualización, idioma, 40 temas y
     origen de datos) y Acerca de (foto de perfil y redes con icono).
@@ -149,7 +152,8 @@ No se añaden dependencias sin justificar su utilidad en el commit.
 
 ## 7. Lista completa de módulos y herramientas
 
-Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` bloqueada.
+Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` bloqueada ·
+`[—]` límite intencional / no aplica.
 
 ### Motor dsrnet-sentinel (existente)
 
@@ -164,10 +168,10 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Estado general de la conexión | [~] | En vivo / sin datos recientes (se amplía en Fase 1) |
+| Estado general de la conexión | [x] | En vivo / sin datos recientes con resumen del estado, uso de hoy/mes y contadores reales |
 | Gráfica de tráfico en tiempo real | [x] | Fase 2: historial de hasta 120 muestras agregadas de todas las interfaces, gráfica Cairo en «Resumen» y «Tráfico»; también historial de latencia (60 muestras) en «Red» |
-| IP pública / privada, MAC, gateway, DNS | [~] | IPs pública y locales copiables con un clic en «Resumen»; MAC y gateway reales en «Red»; DNS pendiente |
-| Latencia / jitter / pérdida (resumen) | [~] | Ya visibles en la pestaña Network (ping) |
+| IP pública / privada, MAC, gateway, DNS | [x] | IPs pública y locales copiables con un clic en «Resumen»; MAC y gateway reales en «Red»; las resoluciones DNS se consultan en «Diagnóstico» y se agregan en «Estadísticas» (no se duplican en «Red») |
+| Latencia / jitter / pérdida (resumen) | [x] | Gráfica de latencia (60 muestras) y filas de ping con RTT, jitter y pérdida del daemon en «Red» |
 
 ### TAB 2 — Network
 
@@ -187,7 +191,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Traffic Monitor | [x] | Gráfica de descarga/subida en tiempo real (hasta 120 muestras) y acumulado hoy/mes/proyección real |
 | Packet Analyzer | [x] | Captura en vivo por interfaz con socket `AF_PACKET` (root o `CAP_NET_RAW`), búfer de 500 paquetes, lista de los 200 más recientes con resumen decodificado |
 | Protocol Statistics | [x] | Reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con barras comparativas |
-| PCAP Manager | [x] | Guardado atómico y carga de archivos PCAP clásicos (Ethernet, µs) limitado a 500 paquetes en memoria |
+| PCAP Manager | [x] | Guardado atómico y carga en flujo de archivos PCAP clásicos (Ethernet, µs) que conserva solo los 500 paquetes más recientes, con cada registro limitado a 1 MiB |
 
 ### TAB 4 — Diagnostics
 
@@ -228,7 +232,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Resumen por protocolo de prueba y eventos por tipo | [x] | Ping, DNS y HTTP; eventos agrupados por tipo y severidad |
 | Picos | [x] | Velocidad, latencia, pérdida, duración DNS/HTTP e intervalo con más tráfico o eventos |
 | Exportación CSV/JSON | [x] | Desde la app (carpeta de destino y escritura atómica) y con `sentinel stats --format csv\|json`; CSV con una fila por intervalo, JSON con el snapshot completo |
-| Tráfico histórico por aplicación y protocolo de transporte | [~] | No se persiste: solo está disponible en vivo en Conexiones, Seguridad, Paquetes y Protocolos; la página Estadísticas lo explica |
+| Tráfico histórico por aplicación y protocolo de transporte | [—] | Límite intencional: no se persiste; solo está disponible en vivo en Conexiones, Seguridad, Paquetes y Protocolos, y la página Estadísticas lo explica |
 
 ### TAB 8 — Configuration & About
 
@@ -237,13 +241,13 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | About the Project | [x] | Descripción exacta pedida, versión real de build y enlace al repositorio con icono y nombre visible |
 | Developer (Telegram/GitHub) | [x] | Foto de perfil de GitHub descargada en segundo plano y cacheada (con marcador si falla); enlaces a Telegram y GitHub con icono y nombre de la red |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [~] | Página única (antigua Configuración + Opciones): intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma y 40 temas con punto de color principal, todos funcionales; resto declarado pendiente en la propia UI |
+| Configuration | [x] | Página única (antigua Configuración + Opciones): actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN y 41 temas (Automático + 40 paletas con punto de color principal), origen de datos y restablecimiento; sin elementos pendientes |
 
 ### Sistema de actualización en tiempo real
 
 | Herramienta | Estado | Descripción |
 |---|---|---|
-| Refresco central único (sin temporizadores por módulo) | [x] | Tick fijo de 1 s con múltiplos 1/2/5 s configurables, pausa y refresco ralentizado a 1 de cada 10 ticks con la ventana minimizada; la captura de paquetes sigue drenándose en pausa y la carga del snapshot corre en segundo plano (single-flight con cancelación, sin bloquear GTK) |
+| Refresco central único (sin temporizadores por módulo) | [x] | Tick fijo de 1 s con múltiplos 1/2/5 s configurables, pausa y refresco ralentizado a 1 de cada 10 ticks con la ventana minimizada; la captura de paquetes sigue drenándose en pausa y tanto la carga del snapshot como las lecturas vivas del host (sockets, procesos, rutas, vecinos y Wi-Fi) corren en segundo plano (single-flight con cancelación, sin bloquear GTK) |
 | Historial limitado para gráficas | [x] | Fase 2: `dashboard` lee hasta 120 puntos de tráfico (suma de interfaces por marca de tiempo) y 60 de latencia media desde `metrics` |
 
 ### Reorganización de la interfaz (2026-12-21)
@@ -256,10 +260,12 @@ se muestran ahora en un menú agrupado:
 | Monitoreo | Resumen, Red, Conexiones, Dispositivos, Procesos, Rutas, Caché ARP / NDP, Estadísticas |
 | Tráfico | Tráfico, Paquetes, Protocolos, PCAP |
 | Análisis | Eventos, Seguridad, Diagnóstico, Wi-Fi |
-| Aplicación | Configuración (datos), Opciones (idioma y tema), Acerca de |
+| Aplicación | Configuración (actualización, idioma, temas y origen de datos), Acerca de |
 
 - Idiomas español e inglés, con cambio en caliente; preferencias persistentes.
 - Todo texto nuevo de la GUI va en `i18n.go` (un test exige ambos idiomas).
+- La antigua página Opciones se integró en Configuración; ya no existe como
+  página independiente.
 
 ## 8. Fases de desarrollo
 
@@ -803,18 +809,95 @@ Pasos completados:
 
 ### Fase 7 — Optimización y estabilidad
 
-Pruebas completas, memoria, permisos, documentación final.
+1. **Objetivo:** optimizar memoria y estabilidad de la app y del lector de
+   capturas, completar las pruebas y dejar la documentación final (permisos,
+   privacidad, CLI, instalación, README y seguimiento) al día.
+2. **Tareas realizadas:**
+   - **PCAP en flujo y acotado:** `modules/packets` añade `ReadPCAPTail(r,
+     keep)`, que lee el archivo completo descartando los registros antiguos y
+     conserva solo los `keep` más recientes en un anillo ordenado, devolviendo
+     además el total de paquetes; `keep=0` cuenta sin retener datos. El límite
+     por registro baja de 16 MiB a 1 MiB (cubre el snaplen de 256 KiB del
+     escritor). `ReadPCAP` mantiene su semántica sobre los mismos helpers.
+   - **Carga de PCAP en la app:** `loadPCAPFile` usa `ReadPCAPTail` con
+     `maxCaptureFrames=500` y devuelve el total; `loadPCAP` ya no lee todo el
+     archivo para truncarlo después y muestra el aviso de truncado con el total
+     real.
+   - **Lecturas vivas fuera del hilo GTK:** nuevo `modules/app/live.go` con
+     `liveSnapshot`, `liveReaders` y `collectLive`, que ejecuta en paralelo
+     sockets, procesos, rutas, vecinos e interfaces Wi-Fi con timeout de 3 s por
+     fuente. `refresh()` las lanza a la vez que la apertura/carga del store y
+     entrega el snapshot vivo a `finishRefresh`/`applyRefresh` en el hilo GTK;
+     si un `Loader` ya abierto falla al cargar, se muestra el error sin esperar
+     las lecturas. `sections.go` y `wifi.go` consumen el snapshot en lugar de
+     bloquear la interfaz con llamadas síncronas.
+   - **Guarda de secuencia Wi-Fi:** `wifiScanSeq` y `wifiScanCurrent(seq, btn)`
+     invalidan callbacks antiguos al detener el escaneo, cerrar la ventana,
+     cambiar de botón o iniciar otro escaneo; `stopWifiScan` incrementa la
+     secuencia además de cancelar el contexto.
+   - **Documentación final:** `docs/PERMISSIONS.md` documenta permisos de la GUI
+     (captura `AF_PACKET` con root/`CAP_NET_RAW`, `iw`/`nmcli` para Wi-Fi,
+     diagnósticos bajo demanda, escrituras de usuario y avatar); `docs/PRIVACY.md`
+     detalla las peticiones de red de la app (avatar de GitHub, diagnósticos y
+     test de velocidad solo al pulsar Ejecutar); `docs/CLI.md` añade `stats` y
+     `gui` y actualiza la cabecera; `docs/INSTALL.md` explica la GUI opcional
+     (GTK 4, CGO, `make app`, Windows sin GUI); `docs/CONVENTIONS.md` incluye el
+     binario opcional; `README.md` y `README.es.md` reflejan fases 0–7, Go 1.26,
+     el tercer binario, las mejoras de estabilidad y enlaces de documentación;
+     el texto de `sentinel gui --help` se actualiza; Acerca de muestra
+     «Fases 0–7 completadas — desarrollo finalizado».
+   - **Limpieza del seguimiento:** se eliminaron estados `[~]` obsoletos de la
+     sección 7, se documentó el límite intencional del histórico por aplicación
+     y protocolo como `[—]`, se actualizaron la reorganización de la interfaz,
+     los temas, las decisiones y los próximos pasos.
+3. **Archivos modificados o creados:** `modules/packets/pcap.go`,
+   `modules/packets/pcap_test.go`, `modules/app/live.go` (nuevo),
+   `modules/app/live_test.go` (nuevo), `modules/app/window.go`,
+   `modules/app/sections.go`, `modules/app/wifi.go`,
+   `modules/app/wifi_test.go` (nuevo), `modules/app/capture.go`,
+   `modules/app/capture_test.go`, `modules/app/i18n.go`,
+   `modules/cmd/sentinel/gui.go`, `docs/PERMISSIONS.md`, `docs/PRIVACY.md`,
+   `docs/CLI.md`, `docs/INSTALL.md`, `docs/CONVENTIONS.md`, `README.md`,
+   `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+4. **Funcionalidades terminadas:** carga de PCAP con memoria acotada y cola de
+   500 paquetes; refresco de la GUI sin E/S bloqueante en el hilo GTK; escaneo
+   Wi-Fi protegido frente a callbacks obsoletos; documentación final de
+   permisos, privacidad, CLI e instalación; estado de completado en Acerca de.
+5. **Pruebas realizadas:** `gofmt`; `go vet ./...`; `go test -race ./...` (21
+   paquetes del núcleo); `cd modules/app && go test -race ./...`; `make headers`
+   (258 archivos); `make build`; `make app`; compilación cruzada
+   `GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build ./...` y
+   `GOOS=linux GOARCH=arm64 CGO_ENABLED=0 go build ./...`; cobertura con
+   `go test -cover ./...` (`packets` 87.1 %, `cmd/sentinel` 82.0 %). Tests
+   nuevos: anillo/tail de PCAP (1200→500, `keep` 0/negativo/mayor que total,
+   truncados, registro sobredimensionado, tipo de enlace), cola de la app
+   (525→500), lectores vivos concurrentes (éxito, fallo parcial, sin Wi-Fi,
+   timeout y cancelación) y guarda de secuencia de escaneo Wi-Fi. No se pudo
+   ejecutar `make lint` porque `golangci-lint` no está instalado.
+6. **Problemas encontrados:** el lector PCAP ya no puede agotar memoria por
+   número de paquetes, pero la lectura y el guardado de PCAP siguen siendo
+   síncronos desde el botón; un archivo muy grande puede ocupar el hilo GTK
+   mientras se procesa (el streaming acota la memoria, no el tiempo). El
+   tráfico histórico por aplicación/protocolo de transporte no se persiste por
+   diseño y las resoluciones DNS se muestran en Diagnóstico/Estadísticas, no en
+   Red; ambos extremos quedan documentados sin bloques pendientes. Los avisos
+   de tema GTK del sistema siguen siendo externos.
+7. **Estado final:** completada.
+8. **Próxima fase:** ninguna; mantenimiento.
 
 ## 9. Estado actual del proyecto
 
-- Motor funcional e instalado: `sentinel`/`sentineld` en `~/.local/bin`,
-  servicio systemd --user activo, app de escritorio instalada y lanzador de escritorio creado.
+- **Fases 0–7 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
+  en `~/.local/bin`, servicio systemd --user activo, app de escritorio instalada
+  y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
   dispositivos LAN, uso hoy/mes/proyección y eventos con títulos en español, y
   ofrece diagnóstico interactivo bajo demanda (ping, traceroute, DNS, whois,
   puertos, IP, velocidad, TLS y cabeceras HTTP), análisis Wi-Fi, monitor de
   seguridad con observaciones explícitas y estadísticas históricas con picos y
   exportación CSV/JSON; `sentinel stats` ofrece el mismo histórico en el CLI.
+  La carga del snapshot y las lecturas vivas corren fuera del hilo GTK y PCAP se
+  carga en flujo con cola de 500 paquetes.
 - Confirmado en commit `9e5c99f` («Modified UI and added a dashboard…»).
 
 ## 10. Funcionalidades implementadas
@@ -833,10 +916,24 @@ Pruebas completas, memoria, permisos, documentación final.
   tipo, picos y exportación CSV/JSON desde la app y con `sentinel stats`.
 - `sentinel gui` como lanzador; página de escritorio en el menú de aplicaciones.
 - Uso contabilizado por día/mes con proyección (`modules/usage`).
+- Estabilidad y memoria acotada: PCAP en flujo con cola de 500 paquetes y
+  registro máximo de 1 MiB; lecturas vivas del host fuera del hilo GTK en
+  paralelo con el store; guarda de secuencia en escaneos Wi-Fi; documentación
+  final de permisos y privacidad.
 
 ## 11. Funcionalidades pendientes
 
-Todas las marcadas `[ ]`/`[~]` en la sección 7 de este documento.
+Ninguna funcionalidad de las fases 0–7. Únicamente quedan límites intencionales
+documentados en la sección 7 y explicados en la propia interfaz:
+
+- El histórico persistido no incluye tráfico por aplicación ni por protocolo de
+  transporte (solo en vivo en Conexiones, Seguridad, Paquetes y Protocolos).
+- Las resoluciones DNS se consultan en Diagnóstico y Estadísticas; la página Red
+  muestra IPs, MAC, gateway y latencia, sin duplicar DNS.
+- Wi-Fi y captura de paquetes dependen del hardware y de los permisos del
+  sistema, con estados claros cuando faltan.
+- La carga/guardado de PCAP es síncrona desde el botón (memoria acotada, no así
+  el tiempo de proceso de archivos enormes).
 
 ## 12. Errores conocidos
 
@@ -864,12 +961,19 @@ Todas las marcadas `[ ]`/`[~]` en la sección 7 de este documento.
    es múltiplo del tick (1/2/5 s) y se puede pausar; no hay temporizadores por
    módulo ni cargas duplicadas.
 9. **Temas por recarga de un único proveedor CSS:** `AddCSS` reutiliza un solo
-   `GtkCssProvider`; `auto` resuelve a claro/oscuro según el sistema y los temas
-   adicionales (OLED Matrix, Nord, Summer, Pinky, Winter) cambian paleta, CSS y
-   colores de las gráficas sin reconstruir widgets.
-10. **Páginas futuras honestas:** las exportaciones y funciones aún no
-    implementadas se muestran como bloques «pendiente · Fase N», nunca con
-    datos simulados.
+   `GtkCssProvider`; `auto` resuelve a claro/oscuro según el sistema y hay 41
+   opciones (Automático más 40 paletas: OLED, Matrix, Summer, Winter, Pinky,
+   Cyberpunk, Dracula, Nord, Tokyo Night, Sunset, Sunrise, Forest, Ocean,
+   Lavender, Rose Gold, Cherry, Coffee, Mocha, Mint, Peach, Sakura, Amber, Neon,
+   Ghost, Carbon, Arctic, Blood, Royal, Galaxy, Aurora, Desert, Tropical, Candy,
+   Plasma, Slate, Lemon, Midnight, Ruby, Sapphire y Peacock) con punto de color
+   principal, transiciones CSS y fundido cruzado de 140 ms, sin reconstruir
+   widgets; los valores antiguos `light`/`dark`/`oled-matrix` se migran al cargar.
+10. **Estados honestos sin bloques pendientes:** las páginas muestran datos
+    reales o estados vacíos explicativos; los límites intencionales (histórico
+    no persistido, Wi-Fi sin hardware/permisos, captura sin privilegios) se
+    explican en la propia UI, sin datos simulados ni bloques «pendiente · Fase N»
+    obsoletos.
 11. **Diagnóstico bajo demanda:** la app sigue siendo de solo lectura sobre la
     base de datos; las herramientas de Diagnóstico solo hacen peticiones de red
     cuando el usuario pulsa «Ejecutar», se cancelan al salir o cambiar de
@@ -898,10 +1002,29 @@ Todas las marcadas `[ ]`/`[~]` en la sección 7 de este documento.
     descartan. La caché de `usage` (TTL 15 s, invalidable al refrescar a mano)
     evita repetir tres escaneos por tick, y el índice `idx_metrics_ts`
     (migración 3) hace inmediata la consulta de la métrica más reciente.
+16. **Memoria acotada en PCAP:** `ReadPCAPTail` lee el archivo en flujo y retiene
+    solo los 500 paquetes más recientes en un anillo (con `ReadPCAP` reutilizando
+    los mismos helpers), y cada registro se limita a 1 MiB para que un archivo
+    enorme o corrupto no agote la memoria; la app muestra el total real y el
+    aviso de truncado.
+17. **Lecturas vivas fuera del hilo GTK:** `modules/app/live.go` recolecta
+    sockets, procesos, rutas, vecinos e interfaces Wi-Fi en goroutines separadas
+    con timeout de 3 s por fuente, en paralelo con la apertura/carga del store;
+    la UI solo renderiza el snapshot ya listo y las peticiones fallidas se
+    muestran por sección sin bloquear el resto.
+18. **Guarda de secuencia en Wi-Fi:** los callbacks de escaneo comprueban
+    `wifiScanSeq`, el botón y el cierre de ventana; cancelar o iniciar otro
+    escaneo invalida cualquier resultado pendiente.
+19. **Permisos y privacidad documentados para la GUI:** captura `AF_PACKET` con
+    root/`CAP_NET_RAW`, Wi-Fi vía `iw`/`nmcli` con polkit o `CAP_NET_ADMIN`,
+    diagnósticos y avatar solo bajo demanda, escrituras limitadas a directorios
+    de usuario y rutas elegidas.
 
 ## 14. Próximos pasos
 
-1. Fase 7 — Optimización y estabilidad: pruebas completas, memoria, permisos y
-   documentación final.
-2. Actualizar este documento tras cada avance.
+1. Todas las fases 0–7 están completadas; no quedan fases de desarrollo
+   planificadas.
+2. Mantenimiento: corregir incidencias del uso real y mantener dependencias y
+   documentación cuando cambie el comportamiento.
+3. Actualizar este documento si se modifica o amplía alguna funcionalidad.
 

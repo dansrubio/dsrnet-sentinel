@@ -1,5 +1,5 @@
 <!-- docs/PRIVACY.md -->
-<!-- What dsrnet-sentinel sends out about your connection, and the privacy switches that control it. -->
+<!-- What dsrnet-sentinel and its optional desktop GUI send out, and the privacy switches that control it. -->
 <!-- For end users; companions to the [privacy] and [geo] sections of example-config.toml. -->
 
 # Privacy
@@ -60,6 +60,27 @@ event when the public IP changes. Expired cache rows are deleted by the usual
 retention pass. `sentinel geo` reads the cache but never writes it — only the
 daemon populates the cache, so the CLI stays read-only like every other
 command.
+
+## Desktop application
+
+The native desktop GUI is also local-first: it reads the SQLite store read-only
+and never uploads telemetry. Network requests happen only in these cases:
+
+- **About page avatar.** When About is shown and no cached avatar exists, the app
+  downloads the developer's public GitHub profile image from
+  `https://github.com/dansrubio.png?size=256` and stores it in the XDG cache
+  directory (`$XDG_CACHE_HOME/dsrnet-sentinel/github-avatar.png`). No account,
+  identifier or local data is sent, and a failed download simply leaves the
+  placeholder icon. Delete the cached file to force a fresh download.
+- **Interactive diagnostics and speed test.** Ping, traceroute/tracepath, DNS,
+  whois, port scanner, TLS, HTTP headers, IP lookup and speed test contact the
+  network only when you press Run in the Diagnostics page. The IP lookup honours
+  `privacy.geo`; the speed test uses Cloudflare (or the configured base URL).
+- **Geolocation.** The daemon's optional ipwho.is lookup described above is the
+  only background network request; all switches and caching rules are unchanged.
+
+The app writes only local files under your XDG config/cache directories and the
+paths you choose for PCAP, CSV or JSON exports (user-owned, no root required).
 
 ## Stored telemetry
 

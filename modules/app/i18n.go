@@ -826,8 +826,8 @@ var catalog = map[string][2]string{
 	"about.version":   {"Versión", "Version"},
 	"about.status":    {"Estado de desarrollo", "Development status"},
 	"about.statusText": {
-		"Fase 6 completada — siguiente: Fase 7 (Optimización y estabilidad)",
-		"Phase 6 complete — next: Phase 7 (Optimization and stability)",
+		"Fases 0–7 completadas — desarrollo finalizado",
+		"Phases 0–7 complete — development finished",
 	},
 	"about.platform":  {"Plataforma principal", "Main platform"},
 	"about.tech":      {"Tecnologías utilizadas", "Technologies"},

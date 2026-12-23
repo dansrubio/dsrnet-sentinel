@@ -1,6 +1,6 @@
 // modules/app/window.go
 // The main window: header bar, grouped sidebar, appearance and the periodic refresh.
-// Used by main.go; depends on the page files, style.go, prefs.go, modules/dashboard, modules/store and the minimal GTK binding (gtkui).
+// Used by main.go; depends on page files, style.go, prefs.go, modules/dashboard/store and gtkui.
 package main
 
 import (
@@ -20,7 +20,7 @@ import (
 
 // tickInterval is the fixed central timer tick. The data reload interval
 // (1, 2 or 5 seconds, default 1) is a multiple of this tick and can be
-// changed from Configuration & About without recreating timers.
+// changed from Settings without recreating timers.
 const tickInterval = 1000 * time.Millisecond
 
 // minimizedRefreshTicks slows the reload cadence while the window is
@@ -153,6 +153,7 @@ type app struct {
 	wifiScanHint                               string
 	wifiScanHintBad                            bool
 	wifiScanning                               bool
+	wifiScanSeq                                int
 	wifiScanCancel                             context.CancelFunc
 
 	// Central refresh state (single timer for the whole window).
@@ -515,36 +516,49 @@ func (a *app) refresh() {
 	seq := a.refreshSeq
 	ctx, cancel := context.WithCancel(context.Background())
 	a.refreshCancel = cancel
+	prov := a.prov
 	loader := a.loader
 	tryOpen := a.tryOpen
 	go func() {
 		now := time.Now()
+		// Live host reads run in parallel with the database load so slow
+		// /proc or Wi-Fi queries never block the GTK thread or extend the
+		// refresh latency. The buffered channel lets an unneeded collector
+		// finish without blocking.
+		liveCh := make(chan liveSnapshot, 1)
+		go func() {
+			liveCh <- collectLive(ctx, defaultLiveReaders(prov), liveReadTimeout)
+		}()
 		var opened *store.Store
 		if loader == nil {
 			st, ld, err := tryOpen()
 			if err != nil {
-				a.finishRefresh(seq, now, dashboard.Snapshot{}, nil, nil, err)
+				a.finishRefresh(seq, now, dashboard.Snapshot{}, <-liveCh, nil, nil, err)
 				return
 			}
 			opened, loader = st, ld
 		}
 		snap, err := loader.Load(ctx)
-		a.finishRefresh(seq, now, snap, opened, loader, err)
+		live := liveSnapshot{}
+		if err == nil || loader == nil {
+			live = <-liveCh
+		}
+		a.finishRefresh(seq, now, snap, live, opened, loader, err)
 	}()
 }
 
 // finishRefresh hands a background load result back to the GTK loop.
-func (a *app) finishRefresh(seq int, now time.Time, snap dashboard.Snapshot,
+func (a *app) finishRefresh(seq int, now time.Time, snap dashboard.Snapshot, live liveSnapshot,
 	opened *store.Store, loader *dashboard.Loader, loadErr error) {
 	gtkui.IdleAdd(func() {
-		a.applyRefresh(seq, now, snap, opened, loader, loadErr)
+		a.applyRefresh(seq, now, snap, live, opened, loader, loadErr)
 	})
 }
 
 // applyRefresh renders a completed load on the GTK thread. Results from a
 // superseded request or a closed window are dropped; a store opened by a
 // dropped request is closed here.
-func (a *app) applyRefresh(seq int, now time.Time, snap dashboard.Snapshot,
+func (a *app) applyRefresh(seq int, now time.Time, snap dashboard.Snapshot, live liveSnapshot,
 	opened *store.Store, loader *dashboard.Loader, loadErr error) {
 	if a.closed || seq != a.refreshSeq {
 		if opened != nil {
@@ -562,7 +576,7 @@ func (a *app) applyRefresh(seq int, now time.Time, snap dashboard.Snapshot,
 	}
 	if loadErr != nil {
 		if opened == nil && loader == nil {
-			a.showNoData(loadErr)
+			a.showNoData(loadErr, live)
 		} else {
 			a.showLoadError(loadErr)
 		}
@@ -573,15 +587,15 @@ func (a *app) applyRefresh(seq int, now time.Time, snap dashboard.Snapshot,
 	a.updateCaptureInterfaces(snap)
 	a.updateResumen(snap)
 	a.updateRed(snap, now)
-	a.updateConnections()
+	a.updateConnections(live)
 	a.updateSecurity()
-	a.updateProcesses()
-	a.updateRoutes()
-	a.updateNeighbors()
+	a.updateProcesses(live)
+	a.updateRoutes(live)
+	a.updateNeighbors(live)
 	a.updateDevices(snap, now)
 	a.updateUso(snap)
 	a.updateEventos(snap)
-	a.updateWifi(snap)
+	a.updateWifi(snap, live)
 	a.updateStats(snap)
 	a.maybeLoadStats(now)
 	if snap.Stale {
@@ -602,7 +616,7 @@ func (a *app) continueRefresh() {
 
 // showNoData explains, in the overview, that there is nothing to show yet and what
 // to do about it; the other sections render their empty states.
-func (a *app) showNoData(err error) {
+func (a *app) showNoData(err error, live liveSnapshot) {
 	a.statusLabel.SetText(a.tr("status.none"))
 	reason := err.Error()
 	var missing missingDBError
@@ -615,15 +629,15 @@ func (a *app) showNoData(err error) {
 	a.updateIPs(empty)
 	a.updateTrafficChart(a.resChart, nil)
 	a.updateRed(empty, time.Now())
-	a.updateConnections()
+	a.updateConnections(live)
 	a.updateSecurity()
-	a.updateProcesses()
-	a.updateRoutes()
-	a.updateNeighbors()
+	a.updateProcesses(live)
+	a.updateRoutes(live)
+	a.updateNeighbors(live)
 	a.updateDevices(empty, time.Now())
 	a.updateUso(empty)
 	a.updateEventos(empty)
-	a.updateWifi(empty)
+	a.updateWifi(empty, live)
 	a.updateStats(empty)
 	a.stopStats()
 	a.statsSnap = nil

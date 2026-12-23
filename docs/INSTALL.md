@@ -4,9 +4,10 @@
 
 # Installation
 
-dsrnet-sentinel is two programs: `sentineld`, the daemon that collects and stores
-the data, and `sentinel`, the CLI that reads it. Nothing needs root to run; root is
-only used below to copy files into system directories.
+dsrnet-sentinel is two core programs: `sentineld`, the daemon that collects and
+stores the data, and `sentinel`, the CLI that reads it. An optional third binary,
+`dsrnet-sentinel-app`, adds a native GTK 4 desktop GUI (built separately). Nothing
+needs root to run; root is only used below to copy files into system directories.
 
 ## 1. Requirements
 
@@ -15,7 +16,9 @@ only used below to copy files into system directories.
   `sentineld --foreground` yourself.
 - Go 1.26 or newer (the version in `go.mod`), only to build from source.
 
-Windows archives (zip) contain both binaries, but the service commands are Linux-only.
+Windows archives (zip) contain both core binaries, but the service commands are
+Linux-only. The GTK 4 desktop GUI is Linux-only and is not included in packages or
+archives; build it from source with `make app`.
 
 ## 2. Install from a package
 
@@ -58,7 +61,7 @@ sudo pacman -U ./dsrnet-sentinel_${VER}_linux_amd64.pkg.tar.zst
 
 The package installs `sentinel` and `sentineld` in `/usr/bin`, a reference systemd user
 unit in `/usr/lib/systemd/user/sentineld.service`, and the license, README and
-`example-config.toml` under `/usr/share`.
+`example-config.toml` under `/usr/share`. Packages do not ship the optional desktop GUI.
 
 Then, as your own user:
 
@@ -103,8 +106,28 @@ cp docs/example-config.toml ~/.config/dsrnet-sentinel/config.toml
 sentinel daemon install
 ```
 
-`make install` warns if `~/.local/bin` is not in your `PATH`. `make uninstall` removes
-the two binaries; it does not touch systemd.
+`make install` warns if `~/.local/bin` is not in your `PATH`; it also copies
+`dsrnet-sentinel-app` if it has been built. `make uninstall` removes the binaries;
+it does not touch systemd.
+
+### Native desktop GUI (optional)
+
+The desktop application is a separate Linux-only binary built with CGO against
+GTK 4. It needs the GTK 4 development files and a C compiler, which the core
+binaries do not require (they stay `CGO_ENABLED=0`). On Debian or Ubuntu install
+`libgtk-4-dev` and `build-essential`; on Fedora install `gtk4-devel` and `gcc`.
+
+```sh
+make app                # builds dist/dsrnet-sentinel-app
+make install            # copies it to ~/.local/bin along with the core binaries
+sentinel gui            # finds it next to sentinel or in PATH and opens it
+```
+
+`make gui` builds everything and opens the window in one step. The app opens the
+store read-only and never starts `sentineld`; start the daemon first. Preferences
+and the cached GitHub avatar live under your XDG config/cache directories. See
+[PERMISSIONS.md](PERMISSIONS.md) for the optional capabilities used by packet
+capture and Wi-Fi scanning.
 
 `make install-systemd` is an alternative to `sentinel daemon install`: it copies the
 reference unit to `~/.config/systemd/user/` with `ExecStart` pointing to `~/.local/bin`.
@@ -177,6 +200,9 @@ make uninstall                        # source install, from the repository
   not in a systemd user session (for example, a plain `su` or a container).
 - The service stops when you log out: enable linger (section 5).
 - `sentineld binary not found`: pass `--binary /path/to/sentineld` to `sentinel daemon install`.
+- `sentinel gui` says the GUI app was not found: build it with `make app` (needs GTK 4
+  development files and a C compiler), then run `make install` or put
+  `dsrnet-sentinel-app` next to `sentinel` or in `PATH`.
 - Ping or LAN discovery fall back to weaker methods: see [PERMISSIONS.md](PERMISSIONS.md).
 
 ## 9. Packaging checks (for maintainers)

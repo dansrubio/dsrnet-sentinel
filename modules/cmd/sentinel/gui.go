@@ -35,16 +35,17 @@ func newGuiCmd(g *globalFlags) *cobra.Command {
 		Short: "Open the native desktop GUI.",
 		Long: `Open the native desktop GUI (a separate dsrnet-sentinel-app window).
 
-The sidebar groups the sections into Monitoring, Analysis and Application,
-the last one holding Settings, Options (language and theme) and About. The
-window is available in Spanish and English and refreshes itself from the
-store every second by default. It is read-only and never starts sentineld: start the daemon first so there is
-data to show. Close the window to stop it.
+The sidebar groups the sections into Monitoring, Traffic, Analysis and
+Application; Application holds Settings (refresh, language, themes and data
+source) and About. The window is available in Spanish and English and
+refreshes itself from the store every second by default. It is read-only and
+never starts sentineld: start the daemon first so there is data to show.
+Close the window to stop it.
 
 The app binary is built separately because a native GUI toolkit needs CGO,
-while sentinel and sentineld stay CGO_ENABLED=0: run 'make app' (or
-'make install', which builds it too). sentinel looks for the binary next to
-sentinel first and then in PATH. --format is ignored.
+while sentinel and sentineld stay CGO_ENABLED=0: run 'make app' first, then
+'make install' to copy all the binaries you have built. sentinel looks for
+the binary next to sentinel first and then in PATH. --format is ignored.
 
 Exits with code 1 when the app binary is not found.`,
 		Args: cobra.NoArgs,

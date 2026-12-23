@@ -73,6 +73,7 @@ shebang comes first and the header occupies lines 2 to 4.
 | Module path  | `github.com/dansrubio/dsrnet-sentinel` |
 | CLI binary   | `sentinel`                             |
 | Daemon       | `sentineld`                            |
+| GUI binary   | `dsrnet-sentinel-app` (optional, Linux, CGO isolated in `modules/app`) |
 | Package name | `dsrnet-sentinel`                      |
 
 ### XDG paths

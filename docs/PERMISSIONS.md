@@ -1,5 +1,5 @@
 <!-- docs/PERMISSIONS.md -->
-<!-- Privileges needed by network probes, LAN discovery and the systemd user service. -->
+<!-- Privileges needed by network probes, LAN discovery, the desktop app and the systemd user service. -->
 <!-- For end users and packagers; the installation steps are in INSTALL.md. -->
 
 # Permissions
@@ -62,6 +62,48 @@ Discovery tries, in order, `arp-scan`, `ip neigh` and `/proc/net/arp`.
 - `/proc/net/arp` is the last fallback; it needs no privileges either.
 
 See [LAN.md](LAN.md) for what each method can and cannot see.
+
+## Desktop application (`dsrnet-sentinel-app`)
+
+The native GUI opens the store read-only and needs no root for its normal pages:
+dashboard, statistics, traffic history, security summary, device tracking and
+diagnostics are all read or requested as your user. It never starts or stops
+`sentineld`. Two features are optional and may need extra capabilities:
+
+- **Packet Analyzer live capture.** Capturing frames needs an `AF_PACKET` raw
+  socket, so the app must run with root or `CAP_NET_RAW`. If the page reports a
+  permission error, grant the capability to the app binary only:
+
+  ```sh
+  sudo setcap cap_net_raw+ep ~/.local/bin/dsrnet-sentinel-app
+  ```
+
+  The capability is stored on the file and is lost when the binary is rebuilt or
+  replaced by an upgrade; run the command again afterwards. Avoid running the whole
+  desktop session or the GUI as root. Loading and saving PCAP files and exporting
+  CSV/JSON require only write permission on the paths you choose.
+
+- **Wi-Fi analyzer.** Reading the current link runs `iw dev <iface> link`, which
+  usually works without privileges when the interface is up. Scanning nearby
+  networks runs `iw dev <iface> scan`, which needs `CAP_NET_ADMIN`/root, and falls
+  back to `nmcli` when available. If NetworkManager is managing the adapter, prefer
+  its polkit authorization (or granting `CAP_NET_ADMIN` to the app binary) over
+  running the app as root. The page shows a clear message when the interface is
+  down, missing, unsupported or not permitted.
+
+Interactive diagnostics run on demand from the app as your user: ping uses
+unprivileged ICMP when `ping_group_range` allows it, otherwise raw ICMP or a TCP
+fallback; traceroute/tracepath use their external command-line tools when installed
+(they may need raw-socket privileges); DNS, whois, HTTP/TLS checks and the speed
+test open normal sockets; the port scanner uses TCP connect and requires the
+authorization checkbox. IP lookup honours `privacy.geo`, and nothing is sent
+until you run a tool. The About page downloads the developer's GitHub avatar from
+github.com into your cache directory when needed (no account or telemetry is sent).
+
+The app writes only user-owned files: `gui.json` in the XDG config directory,
+the cached avatar under the XDG cache directory, and exported captures or data in
+the folders you choose. See [PRIVACY.md](PRIVACY.md) for the network requests it
+can make.
 
 ## systemd --user
 

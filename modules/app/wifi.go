@@ -20,7 +20,6 @@ import (
 )
 
 const (
-	wifiRefreshTimeout = 3 * time.Second
 	wifiScanJobTimeout = 40 * time.Second
 	maxWifiRows        = 100
 )
@@ -90,13 +89,21 @@ func (a *app) buildWifi() *gtkui.Box {
 	return box
 }
 
-// stopWifiScan cancels a running scan; its callback becomes a no-op.
+// stopWifiScan cancels a running scan and advances the scan sequence so any
+// already queued callback becomes a no-op.
 func (a *app) stopWifiScan() {
 	if a.wifiScanCancel != nil {
 		a.wifiScanCancel()
 		a.wifiScanCancel = nil
 	}
+	a.wifiScanSeq++
 	a.wifiScanning = false
+}
+
+// wifiScanCurrent reports whether a scan result belongs to the active scan
+// and its widgets are still the ones that started it.
+func (a *app) wifiScanCurrent(seq int, btn *gtkui.Button) bool {
+	return !a.closed && a.wifiScanning && a.wifiScanSeq == seq && a.wifiScanBtn == btn
 }
 
 func (a *app) setWifiScanEnabled(enabled bool) {
@@ -126,19 +133,18 @@ func (a *app) showWifiError(text string, bad bool) {
 	a.setWifiScanHint(text, bad)
 }
 
-// updateWifi refreshes the wireless interfaces and re-renders scan results.
-func (a *app) updateWifi(snap dashboard.Snapshot) {
+// updateWifi renders the wireless interfaces collected off the GTK thread
+// and re-renders scan results.
+func (a *app) updateWifi(snap dashboard.Snapshot, live liveSnapshot) {
 	if a.wifiBox == nil || a.wifiEmpty == nil {
 		return
 	}
-	if a.prov.Wifi == nil {
+	if live.wifiOff {
 		a.setWifiScanEnabled(false)
 		a.showWifiError(a.tr("wifi.unsupported"), false)
 		return
 	}
-	ctx, cancel := context.WithTimeout(context.Background(), wifiRefreshTimeout)
-	ifaces, err := a.prov.Wifi.Interfaces(ctx)
-	cancel()
+	ifaces, err := live.wifi, live.wifiErr
 	if err != nil {
 		a.setWifiScanEnabled(false)
 		if errors.Is(err, platform.ErrNotSupported) {
@@ -265,6 +271,8 @@ func (a *app) runWifiScan() {
 	}
 	btn := a.wifiScanBtn
 	a.wifiScanning = true
+	a.wifiScanSeq++
+	seq := a.wifiScanSeq
 	btn.SetSensitive(false)
 	a.wifiScanStatus.SetText(a.tr("wifi.scanning"))
 	a.wifiScanStatus.SetVisible(true)
@@ -279,7 +287,7 @@ func (a *app) runWifiScan() {
 		networks, err := a.scanWifiInterfaces(ctx, names)
 		cancel()
 		gtkui.IdleAdd(func() {
-			if a.wifiScanBtn != btn || !a.wifiScanning {
+			if !a.wifiScanCurrent(seq, btn) {
 				return
 			}
 			a.wifiScanning = false

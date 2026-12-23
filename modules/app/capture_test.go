@@ -31,9 +31,12 @@ func TestSaveLoadPCAPFile(t *testing.T) {
 	if err := savePCAPFile(path, frames); err != nil {
 		t.Fatalf("savePCAPFile: %v", err)
 	}
-	got, err := loadPCAPFile(path)
+	got, total, err := loadPCAPFile(path)
 	if err != nil {
 		t.Fatalf("loadPCAPFile: %v", err)
+	}
+	if total != len(frames) {
+		t.Fatalf("loaded total = %d, want %d", total, len(frames))
 	}
 	if len(got) != len(frames) {
 		t.Fatalf("loaded %d frames, want %d", len(got), len(frames))
@@ -55,18 +58,52 @@ func TestSaveLoadPCAPFile(t *testing.T) {
 	}
 }
 
+func TestLoadPCAPFileKeepsNewestFrames(t *testing.T) {
+	base := time.Date(2026, 12, 21, 10, 0, 0, 0, time.UTC)
+	const extra = 25
+	frames := make([]packets.Frame, maxCaptureFrames+extra)
+	for i := range frames {
+		frames[i] = packets.Frame{
+			Time:           base.Add(time.Duration(i) * time.Second),
+			Data:           []byte{byte(i), byte(i >> 8)},
+			OriginalLength: 60,
+		}
+	}
+	path := filepath.Join(t.TempDir(), "capture.pcap")
+	if err := savePCAPFile(path, frames); err != nil {
+		t.Fatalf("savePCAPFile: %v", err)
+	}
+	got, total, err := loadPCAPFile(path)
+	if err != nil {
+		t.Fatalf("loadPCAPFile: %v", err)
+	}
+	if total != len(frames) {
+		t.Fatalf("total = %d, want %d", total, len(frames))
+	}
+	if len(got) != maxCaptureFrames {
+		t.Fatalf("kept %d frames, want %d", len(got), maxCaptureFrames)
+	}
+	if !got[0].Time.Equal(frames[extra].Time) {
+		t.Errorf("first kept frame time = %v, want %v", got[0].Time, frames[extra].Time)
+	}
+	last := frames[len(frames)-1]
+	if !got[len(got)-1].Time.Equal(last.Time) || string(got[len(got)-1].Data) != string(last.Data) {
+		t.Errorf("last kept frame = %+v, want %+v", got[len(got)-1], last)
+	}
+}
+
 func TestSavePCAPFileErrors(t *testing.T) {
 	if err := savePCAPFile(filepath.Join(t.TempDir(), "x.pcap"), nil); err == nil {
 		t.Error("savePCAPFile with no frames succeeded, want error")
 	}
-	if _, err := loadPCAPFile(filepath.Join(t.TempDir(), "missing.pcap")); err == nil {
+	if _, _, err := loadPCAPFile(filepath.Join(t.TempDir(), "missing.pcap")); err == nil {
 		t.Error("loadPCAPFile of missing file succeeded, want error")
 	}
 	bad := filepath.Join(t.TempDir(), "bad.pcap")
 	if err := os.WriteFile(bad, []byte("not a pcap"), 0o600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := loadPCAPFile(bad); err == nil {
+	if _, _, err := loadPCAPFile(bad); err == nil {
 		t.Error("loadPCAPFile of invalid file succeeded, want error")
 	}
 }

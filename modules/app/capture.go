@@ -85,18 +85,20 @@ func savePCAPFile(path string, frames []packets.Frame) error {
 	return nil
 }
 
-// loadPCAPFile reads a classic PCAP file of Ethernet frames.
-func loadPCAPFile(path string) ([]packets.Frame, error) {
+// loadPCAPFile reads the newest maxCaptureFrames frames of a classic PCAP
+// file and returns them with the total number of frames in the file. Old
+// frames are skipped while streaming, so huge files do not exhaust memory.
+func loadPCAPFile(path string) ([]packets.Frame, int, error) {
 	f, err := os.Open(path)
 	if err != nil {
-		return nil, fmt.Errorf("pcap: open: %w", err)
+		return nil, 0, fmt.Errorf("pcap: open: %w", err)
 	}
 	defer f.Close()
-	frames, err := packets.ReadPCAP(f)
+	frames, total, err := packets.ReadPCAPTail(f, maxCaptureFrames)
 	if err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-	return frames, nil
+	return frames, total, nil
 }
 
 // selectedCaptureIface returns the interface currently chosen in the
@@ -452,7 +454,7 @@ func (a *app) loadPCAP() {
 		a.setPCAPStatus(a.tr("pcap.emptyPath"), true)
 		return
 	}
-	frames, err := loadPCAPFile(path)
+	frames, total, err := loadPCAPFile(path)
 	if err != nil {
 		a.setPCAPStatus(a.tr("pcap.error", err.Error()), true)
 		return
@@ -460,18 +462,14 @@ func (a *app) loadPCAP() {
 	if a.captureRunning {
 		a.stopCapture()
 	}
-	loaded := len(frames)
-	if len(frames) > maxCaptureFrames {
-		frames = frames[len(frames)-maxCaptureFrames:]
-	}
 	a.captureFrames = frames
-	a.captureTotal = loaded
+	a.captureTotal = total
 	a.captureErr = nil
 	a.updateCaptureControls()
 	a.updatePacketViews()
-	if loaded > maxCaptureFrames {
-		a.setPCAPStatus(a.tr("pcap.loadedTruncated", loaded), false)
+	if total > maxCaptureFrames {
+		a.setPCAPStatus(a.tr("pcap.loadedTruncated", total), false)
 	} else {
-		a.setPCAPStatus(a.tr("pcap.loaded", loaded, path), false)
+		a.setPCAPStatus(a.tr("pcap.loaded", total, path), false)
 	}
 }

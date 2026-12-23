@@ -16,10 +16,11 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phases 1–6 (engine, native GUI, traffic analysis, diagnostics, Wi-Fi,
-security and statistics).** The daemon, CLI and desktop application already
-work with real data. Phase 7 (optimisation and stability) is still in
-development.
+**Phases 0–7 complete (engine, native GUI, traffic analysis, diagnostics,
+Wi-Fi, security, statistics, optimisation and stability).** The daemon, CLI
+and desktop application work with real data; Phase 7 added bounded memory
+paths, background live reads, scan guards, permission documentation and the
+final documentation pass.
 
 ## What it does
 
@@ -57,12 +58,14 @@ development.
 
 ## Architecture
 
-Two binaries share one set of packages:
+Two core binaries share one set of packages; an optional third binary adds the
+native desktop GUI:
 
-| Binary      | Role                                               |
-|-------------|----------------------------------------------------|
-| `sentineld` | Daemon: collects metrics, evaluates rules, stores. |
-| `sentinel`  | CLI: queries, reports and exports.                 |
+| Binary                | Role                                                        |
+|-----------------------|-------------------------------------------------------------|
+| `sentineld`           | Daemon: collects metrics, evaluates rules, stores.          |
+| `sentinel`            | CLI: queries, reports and exports.                          |
+| `dsrnet-sentinel-app` | Optional GTK 4 desktop GUI (`make app`; CGO).               |
 
 ```text
 modules/
@@ -92,8 +95,9 @@ testdata/     test fixtures
 
 ## Build from source
 
-Requirements: Go 1.22 or later and GNU Make (Git Bash on Windows).
-`make test` also needs a C compiler; `make lint` needs golangci-lint v2.
+Requirements: Go 1.26 or later and GNU Make (Git Bash on Windows).
+`make test` also needs a C compiler; `make app` needs GTK 4 development files
+and a C compiler; `make lint` needs golangci-lint v2.
 
 ```bash
 make build
@@ -103,7 +107,7 @@ make build
 
 | Target         | Action                              |
 |----------------|-------------------------------------|
-| `make build`   | Build both binaries into `dist/`.   |
+| `make build`   | Build both core binaries into `dist/`. |
 | `make app`     | Build the native GUI app (needs GTK 4 dev files and CGO). |
 | `make gui`     | Build everything and open the native GUI. |
 | `make test`    | Run the tests with `-race`.         |
@@ -137,9 +141,14 @@ including OLED, Matrix, Summer, Winter, Pinky, Cyberpunk, Dracula, Nord and
 Tokyo Night), with short press feedback and crossfade page transitions. The
 About page shows the developer's GitHub profile photo and icon links with the
 network name. The interface speaks Spanish and English, and preferences are saved in
-`gui.json` next to `config.toml`. Snapshots load off the GTK thread in the
-background so the interface stays responsive when switching panels; a usage
-cache and a timestamp index keep periodic refreshes fast. Progress is tracked in `DEVELOPMENT_PROGRESS.md`.
+`gui.json` next to `config.toml`. Snapshots and live host reads (sockets,
+processes, routes, neighbours and Wi-Fi interfaces) run off the GTK thread and
+in parallel with the store load so the interface stays responsive when switching
+panels; a usage cache and a timestamp index keep periodic refreshes fast.
+PCAP loading streams the file and keeps only the newest 500 frames in memory,
+with each record capped at 1 MiB, so large captures cannot exhaust memory.
+Wi-Fi scan results are guarded by a sequence check so stale callbacks are
+ignored. Progress is tracked in `DEVELOPMENT_PROGRESS.md`.
 
 Linux is the target platform. Windows binaries are built to keep the code
 portable.
@@ -150,6 +159,10 @@ portable.
 - [Conventions](docs/CONVENTIONS.md)
 - [Installation](docs/INSTALL.md)
 - [Permissions](docs/PERMISSIONS.md)
+- [CLI reference](docs/CLI.md)
+- [Terminal UI](docs/TUI.md)
+- [LAN discovery](docs/LAN.md)
+- [Privacy](docs/PRIVACY.md)
 
 ## License
 

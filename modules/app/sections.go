@@ -4,7 +4,6 @@
 package main
 
 import (
-	"context"
 	"fmt"
 	"net"
 	"strings"
@@ -12,7 +11,6 @@ import (
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
 	"github.com/dansrubio/dsrnet-sentinel/modules/dashboard"
-	"github.com/dansrubio/dsrnet-sentinel/modules/platform"
 )
 
 // maxConnectionRows caps how many sockets are rendered; the summary says when
@@ -693,7 +691,8 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 			setStateClass(row.state, false)
 			row.bar.SetVisible(false)
 		}
-		row.detail.SetText(a.tr("network.pingInfo", a.prefs.Language.decimal(p.LossPercent), a.prefs.Language.relative(now, p.At)))
+		row.detail.SetText(a.tr("network.pingInfo",
+			a.prefs.Language.decimal(p.LossPercent), a.prefs.Language.relative(now, p.At)))
 	}
 	for _, row := range a.pingRows[len(snap.Ping):] {
 		row.root.SetVisible(false)
@@ -728,12 +727,11 @@ func newConnRow() connRowW {
 	return row
 }
 
-// updateConnections reads the live sockets of the host. A read failure is
-// explained in the empty state instead of failing the rest of the refresh.
-func (a *app) updateConnections() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	conns, err := platform.ListConnections(ctx)
+// updateConnections renders the live sockets already collected off the GTK
+// thread. A read failure is explained in the empty state instead of failing
+// the rest of the refresh.
+func (a *app) updateConnections(live liveSnapshot) {
+	conns, err := live.conns, live.connErr
 	if err != nil {
 		a.conns = nil
 		a.connErr = err
@@ -807,12 +805,11 @@ func newProcessRow() processRowW {
 	return row
 }
 
-// updateProcesses reads the live processes of the host. A read failure is
-// explained in the empty state instead of failing the rest of the refresh.
-func (a *app) updateProcesses() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	procs, err := platform.ListProcesses(ctx)
+// updateProcesses renders the live processes already collected off the GTK
+// thread. A read failure is explained in the empty state instead of failing
+// the rest of the refresh.
+func (a *app) updateProcesses(live liveSnapshot) {
+	procs, err := live.procs, live.procErr
 	if err != nil {
 		a.procSummary.SetText("")
 		for _, row := range a.procRows {
@@ -884,12 +881,11 @@ func newRouteRow() routeRowW {
 	return row
 }
 
-// updateRoutes reads the live IPv4/IPv6 routing tables. A read failure is
-// explained in the empty state instead of failing the rest of the refresh.
-func (a *app) updateRoutes() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	routes, err := platform.ListRoutes(ctx)
+// updateRoutes renders the live IPv4/IPv6 routing tables already collected
+// off the GTK thread. A read failure is explained in the empty state instead
+// of failing the rest of the refresh.
+func (a *app) updateRoutes(live liveSnapshot) {
+	routes, err := live.routes, live.routeErr
 	if err != nil {
 		a.routeSummary.SetText("")
 		for _, row := range a.routeRows {
@@ -961,12 +957,11 @@ func newNeighborRow() neighborRowW {
 	return row
 }
 
-// updateNeighbors reads the live ARP and IPv6 neighbour cache. A read failure
-// is explained in the empty state instead of failing the rest of the refresh.
-func (a *app) updateNeighbors() {
-	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
-	defer cancel()
-	neighbors, err := platform.ListNeighbors(ctx)
+// updateNeighbors renders the live ARP and IPv6 neighbour cache already
+// collected off the GTK thread. A read failure is explained in the empty
+// state instead of failing the rest of the refresh.
+func (a *app) updateNeighbors(live liveSnapshot) {
+	neighbors, err := live.neighbors, live.neighborErr
 	if err != nil {
 		a.neighborSummary.SetText("")
 		for _, row := range a.neighborRows {
@@ -1166,7 +1161,10 @@ func (a *app) buildEventos() *gtkui.Box {
 
 func newEventRow() eventRowW {
 	root := card()
-	row := eventRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", ""), labels: newWrapLabel("", "dim")}
+	row := eventRowW{
+		root: root, title: newLabel("", "row-title"),
+		detail: newWrapLabel("", ""), labels: newWrapLabel("", "dim"),
+	}
 	root.Append(row.title)
 	root.Append(row.detail)
 	root.Append(row.labels)

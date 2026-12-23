@@ -1,6 +1,6 @@
 <!-- docs/CLI.md -->
 <!-- Reference of the sentinel command line tool: subcommands, output formats, --since values and exit codes. -->
-<!-- For end users and scripts; covers the commands of Phases 6, 8, 9, 10 and 11. -->
+<!-- For end users and scripts; covers every sentinel command. -->
 
 # sentinel CLI
 
@@ -17,15 +17,18 @@ sentinel --version
 | `speed` | Latest rx/tx rate per interface. |
 | `events` | List the events recorded by the daemon. |
 | `usage` | Bytes received and sent per interface, for the current day or month. |
+| `stats` | Historical traffic, probes and events in minute, hour or day buckets. |
 | `report` | A Markdown or JSON document with status, probes, events and usage. |
 | `ping <host>` | One-shot ICMP probe. Does not use the store. |
 | `devices` | Devices present in the most recent LAN scans. See [LAN.md](LAN.md). |
 | `wol <mac>` | Send a Wake-on-LAN magic packet. Does not use the store. |
 | `geo [ip]` | Geolocation of the public IP (or of the given IP). See [PRIVACY.md](PRIVACY.md). |
 | `tui` | Interactive, read-only terminal UI with six tabs. See [TUI.md](TUI.md). |
+| `gui` | Open the native desktop GUI (`dsrnet-sentinel-app`). |
 | `daemon` | Install, uninstall or inspect the `sentineld` systemd user unit. |
 
-`daemon` is implemented, which closes the set of 11 subcommands.
+The `daemon` group manages the service, while `tui` and `gui` open the optional
+interfaces; both read the store read-only.
 
 ## Global flags
 
@@ -217,6 +220,49 @@ Exits with code 1 when both `privacy.geo` and `privacy.public_ip` are off. With 
 sentinel events --type this_does_not_exist; echo $?   # 2
 sentinel --config /nonexistent.toml status; echo $?    # 3
 ```
+
+## stats
+
+```sh
+sentinel stats --granularity hour --window 24h
+sentinel stats --granularity minute --window 1h --format json
+sentinel stats --granularity day --window 720h --format csv > stats.csv
+```
+
+Summarizes the store in minute, hour or day buckets over the last window:
+interface traffic, ping/DNS/HTTP probes, events, per-interface and
+per-destination breakdowns and peaks.
+
+| Flag | Default | Meaning |
+| --- | --- | --- |
+| `--granularity` | `hour` | Bucket size: `minute`, `hour` or `day`. |
+| `--window` | `24h` | How far back the history goes; must be positive and an exact multiple of one bucket. At most 1000 buckets. |
+
+The window ends at the end of the current UTC bucket, so the last bucket may be
+incomplete. `--format table` prints one compact row per bucket (columns: START,
+END, COMPLETE, RX, TX, RX_MAX, TX_MAX, PING, PING_OK, PING_AVG_MS, DNS, DNS_OK,
+DNS_AVG_MS, HTTP, HTTP_OK, HTTP_AVG_MS, EVENTS). `--format csv` writes the same
+full bucket columns as the app's CSV export, and `--format json` writes the
+complete snapshot with breakdowns and peaks.
+
+Exits with code 2 when the window has no traffic, probe samples or events.
+Invalid `--granularity` or `--window` values exit 1.
+
+## gui
+
+```sh
+sentinel gui
+sentinel gui --config /path/to/config.toml
+```
+
+Finds the native desktop app `dsrnet-sentinel-app` next to the `sentinel`
+binary, then in `PATH`, and runs it in the foreground until the window closes.
+`--config` is forwarded to the app; `--format` is ignored. The app is a separate
+optional binary built with `make app` (GTK 4 and CGO) and opens the store
+read-only — see [INSTALL.md](INSTALL.md).
+
+Exits 1 when the app binary is not found (build it with `make app`) or fails to
+launch.
 
 ## tui
 

@@ -17,10 +17,11 @@ sino el motor.
 
 ## Estado
 
-**Fases 1–6 (motor, GUI nativa, análisis de tráfico, diagnóstico, Wi-Fi,
-seguridad y estadísticas).** El demonio, el CLI y la aplicación de escritorio
-ya funcionan con datos reales. La fase 7 (optimización y estabilidad) sigue en
-desarrollo.
+**Fases 0–7 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
+Wi-Fi, seguridad, estadísticas, optimización y estabilidad).** El demonio, el
+CLI y la aplicación de escritorio funcionan con datos reales; la fase 7 añadió
+rutas de memoria acotada, lecturas vivas en segundo plano, guardas de escaneo,
+documentación de permisos y la revisión final de la documentación.
 
 ## Qué hace
 
@@ -66,12 +67,14 @@ desarrollo.
 
 ## Arquitectura
 
-Dos binarios comparten un mismo conjunto de paquetes:
+Dos binarios del núcleo comparten un mismo conjunto de paquetes; un tercer
+binario opcional añade la GUI nativa de escritorio:
 
-| Binario     | Función                                                  |
-|-------------|----------------------------------------------------------|
-| `sentineld` | Demonio: recoge métricas, evalúa reglas y las almacena.  |
-| `sentinel`  | CLI: consulta, genera informes y exporta.                |
+| Binario               | Función                                                       |
+|-----------------------|---------------------------------------------------------------|
+| `sentineld`           | Demonio: recoge métricas, evalúa reglas y las almacena.       |
+| `sentinel`            | CLI: consulta, genera informes y exporta.                     |
+| `dsrnet-sentinel-app` | GUI nativa GTK 4 opcional (`make app`; CGO).                  |
 
 ```text
 modules/
@@ -101,8 +104,9 @@ testdata/     datos de prueba
 
 ## Compilar desde el código
 
-Requisitos: Go 1.22 o posterior y GNU Make (Git Bash en Windows).
-`make test` necesita además un compilador de C; `make lint`, golangci-lint v2.
+Requisitos: Go 1.26 o posterior y GNU Make (Git Bash en Windows).
+`make test` necesita además un compilador de C; `make app` necesita los archivos
+de desarrollo de GTK 4 y un compilador de C; `make lint`, golangci-lint v2.
 
 ```bash
 make build
@@ -112,7 +116,7 @@ make build
 
 | Objetivo       | Acción                                 |
 |----------------|----------------------------------------|
-| `make build`   | Compila ambos binarios en `dist/`.     |
+| `make build`   | Compila ambos binarios del núcleo en `dist/`. |
 | `make app`     | Compila la GUI nativa (necesita GTK 4 y CGO). |
 | `make gui`     | Compila todo y abre la GUI nativa.     |
 | `make test`    | Ejecuta las pruebas con `-race`.       |
@@ -148,10 +152,16 @@ Summer, Winter, Pinky, Cyberpunk, Dracula, Nord y Tokyo Night), con respuesta
 breve al pulsar y transiciones de fundido entre paneles. La página Acerca de
 muestra la foto de perfil de GitHub del desarrollador y enlaces con icono y el
 nombre de la red. La interfaz está en español e inglés y las preferencias se
-guardan en `gui.json` junto a `config.toml`. Los snapshots se cargan en
-segundo plano fuera del hilo GTK para que la interfaz siga respondiendo al
-cambiar de panel; una caché de uso y un índice por marca de tiempo aceleran
-los refrescos periódicos. El avance se sigue en `DEVELOPMENT_PROGRESS.md`.
+guardan en `gui.json` junto a `config.toml`. Los snapshots y las lecturas vivas
+del host (sockets, procesos, rutas, vecinos e interfaces Wi-Fi) se ejecutan
+fuera del hilo GTK y en paralelo con la carga del almacén para que la interfaz
+siga respondiendo al cambiar de panel; una caché de uso y un índice por marca
+de tiempo aceleran los refrescos periódicos. La carga de PCAP lee el archivo en
+flujo y retiene solo los 500 paquetes más recientes en memoria, con cada
+registro limitado a 1 MiB, para que las capturas grandes no agoten la memoria.
+Los resultados de los escaneos Wi-Fi están protegidos por una guarda de
+secuencia que descarta callbacks obsoletos. El avance se sigue en
+`DEVELOPMENT_PROGRESS.md`.
 
 Linux es la plataforma objetivo. Los binarios de Windows se compilan para
 mantener el código portable.
@@ -162,6 +172,10 @@ mantener el código portable.
 - [Convenciones](docs/CONVENTIONS.md)
 - [Instalación](docs/INSTALL.md)
 - [Permisos](docs/PERMISSIONS.md)
+- [Referencia del CLI](docs/CLI.md)
+- [Interfaz de terminal](docs/TUI.md)
+- [Descubrimiento en la LAN](docs/LAN.md)
+- [Privacidad](docs/PRIVACY.md)
 
 ## Licencia
 
