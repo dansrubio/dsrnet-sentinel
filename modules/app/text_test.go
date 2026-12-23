@@ -145,11 +145,11 @@ func TestProcessTexts(t *testing.T) {
 	if got, want := langES.processTitle(p), "firefox · PID 4321"; got != want {
 		t.Errorf("title = %q, want %q", got, want)
 	}
-	if got, want := langES.processDetail(p), "memoria 2.0 MiB · CPU 1,5 s · 12 hilos · 3 conexiones"; got != want {
+	if got, want := langES.processDetail(p), "CPU 1,5 s · 12 hilos · 3 conexiones"; got != want {
 		t.Errorf("es detail = %q, want %q", got, want)
 	}
 	p.Connections = -1
-	if got, want := langEN.processDetail(p), "memory 2.0 MiB · CPU 1.5 s · 12 threads · connections not visible"; got != want {
+	if got, want := langEN.processDetail(p), "CPU 1.5 s · 12 threads · connections not visible"; got != want {
 		t.Errorf("en detail = %q, want %q", got, want)
 	}
 }

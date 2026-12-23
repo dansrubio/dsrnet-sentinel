@@ -91,22 +91,19 @@ func scrolledPage(child *gtkui.Box) *gtkui.ScrolledWindow {
 	return sw
 }
 
-// newRateRow is a "label + bar" pair used for rates and usage amounts.
-type rateRow struct {
+// valueRow is a simple "label on the left, number on the right" line used
+// for rates and accumulated usage instead of progress bars.
+type valueRow struct {
 	label *gtkui.Label
-	bar   *gtkui.ProgressBar
+	value *gtkui.Label
 }
 
-func newRateRow(kind string) rateRow {
-	label := newLabel("", "")
-	bar := gtkui.NewProgressBar()
-	bar.SetShowText(false)
-	if kind != "" {
-		bar.AddCSSClass(kind)
-	}
-	label.SetSizeRequest(150, -1)
-	bar.SetHExpand(true)
-	return rateRow{label: label, bar: bar}
+func newValueRow(kind string) valueRow {
+	label := newLabel("", "dim")
+	value := newLabel("", kind)
+	value.SetXAlign(1)
+	label.SetHExpand(true)
+	return valueRow{label: label, value: value}
 }
 
 // newChart creates a chart wired to the current light or dark palette.
@@ -118,10 +115,10 @@ func (a *app) newChart(height int) *gtkui.Chart {
 	return chart
 }
 
-func (r rateRow) box() *gtkui.Box {
+func (r valueRow) box() *gtkui.Box {
 	box := gtkui.NewBox(false, 12)
 	box.Append(r.label)
-	box.Append(r.bar)
+	box.Append(r.value)
 	return box
 }
 
@@ -133,18 +130,6 @@ func setStateClass(l *gtkui.Label, ok bool) {
 		l.RemoveCSSClass("ok")
 		l.AddCSSClass("bad")
 	}
-}
-
-// barFraction returns v scaled to max, clamped to [0,1] (0 when max is 0).
-func barFraction(v, max float64) float64 {
-	if max <= 0 || v <= 0 {
-		return 0
-	}
-	f := v / max
-	if f > 1 {
-		return 1
-	}
-	return f
 }
 
 // trafficChartW is the reusable traffic chart card of the overview and
@@ -575,14 +560,13 @@ type ifaceRowW struct {
 	root   *gtkui.Box
 	name   *gtkui.Label
 	detail *gtkui.Label
-	rx, tx rateRow
+	rx, tx valueRow
 }
 
 type pingRowW struct {
 	root           *gtkui.Box
 	target, detail *gtkui.Label
 	state          *gtkui.Label
-	bar            *gtkui.ProgressBar
 }
 
 func (a *app) buildRed() *gtkui.Box {
@@ -605,7 +589,7 @@ func (a *app) buildRed() *gtkui.Box {
 
 func newIfaceRow() ifaceRowW {
 	root := card()
-	rx, tx := newRateRow("rx"), newRateRow("tx")
+	rx, tx := newValueRow("rx"), newValueRow("tx")
 	row := ifaceRowW{root: root, name: newLabel("", "row-title"), rx: rx, tx: tx}
 	row.detail = newLabel("", "dim")
 	row.detail.SetWrap(true)
@@ -627,24 +611,10 @@ func newPingRow() pingRowW {
 	root.Append(head)
 	row.detail = newLabel("", "dim")
 	root.Append(row.detail)
-	row.bar = gtkui.NewProgressBar()
-	row.bar.SetShowText(false)
-	row.bar.AddCSSClass("accent")
-	row.bar.SetHExpand(true)
-	root.Append(row.bar)
 	return row
 }
 
 func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
-	maxRx, maxTx := 0.0, 0.0
-	for _, f := range snap.Interfaces {
-		if f.RxRate > maxRx {
-			maxRx = f.RxRate
-		}
-		if f.TxRate > maxTx {
-			maxTx = f.TxRate
-		}
-	}
 	for i, f := range snap.Interfaces {
 		for i >= len(a.ifaceRows) {
 			row := newIfaceRow()
@@ -656,22 +626,16 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 		row.name.SetText(f.Iface)
 		row.detail.SetText(a.prefs.Language.ifaceDetail(f.Info))
 		row.detail.SetVisible(f.Info != nil)
-		row.rx.label.SetText("↓ " + dashboard.FormatRate(f.RxRate))
-		row.tx.label.SetText("↑ " + dashboard.FormatRate(f.TxRate))
-		row.rx.bar.SetFraction(barFraction(f.RxRate, maxRx))
-		row.tx.bar.SetFraction(barFraction(f.TxRate, maxTx))
+		row.rx.label.SetText("↓ " + a.tr("chart.legendRx"))
+		row.rx.value.SetText(dashboard.FormatRate(f.RxRate))
+		row.tx.label.SetText("↑ " + a.tr("chart.legendTx"))
+		row.tx.value.SetText(dashboard.FormatRate(f.TxRate))
 	}
 	for _, row := range a.ifaceRows[len(snap.Interfaces):] {
 		row.root.SetVisible(false)
 	}
 	a.ifaceEmpty.SetVisible(len(snap.Interfaces) == 0)
 
-	maxRTT := 0.0
-	for _, p := range snap.Ping {
-		if p.OK && p.RTTMS > maxRTT {
-			maxRTT = p.RTTMS
-		}
-	}
 	for i, p := range snap.Ping {
 		for i >= len(a.pingRows) {
 			row := newPingRow()
@@ -684,12 +648,9 @@ func (a *app) updateRed(snap dashboard.Snapshot, now time.Time) {
 		if p.OK {
 			row.state.SetText(a.tr("network.pingOK", a.prefs.Language.decimal(p.RTTMS)))
 			setStateClass(row.state, true)
-			row.bar.SetFraction(barFraction(p.RTTMS, maxRTT))
-			row.bar.SetVisible(true)
 		} else {
 			row.state.SetText(a.tr("network.pingFail"))
 			setStateClass(row.state, false)
-			row.bar.SetVisible(false)
 		}
 		row.detail.SetText(a.tr("network.pingInfo",
 			a.prefs.Language.decimal(p.LossPercent), a.prefs.Language.relative(now, p.At)))
@@ -778,11 +739,47 @@ func (a *app) updateConnections(live liveSnapshot) {
 type processRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
-	bar           *gtkui.ProgressBar
+	mem           *gtkui.Label
 }
 
+type processLegendRowW struct {
+	root  *gtkui.Box
+	dot   *gtkui.ColorDot
+	name  *gtkui.Label
+	value *gtkui.Label
+}
+
+func newProcessLegendRow() processLegendRowW {
+	root := gtkui.NewBox(false, 10)
+	dot := gtkui.NewColorDot("#94a3b8", 12)
+	name := newLabel("", "")
+	name.SetHExpand(true)
+	value := newLabel("", "dim")
+	value.SetXAlign(1)
+	root.Append(dot)
+	root.Append(name)
+	root.Append(value)
+	return processLegendRowW{root: root, dot: dot, name: name, value: value}
+}
+
+// buildProcesses creates the memory donut chart with its legend, followed by
+// the detailed list of processes.
 func (a *app) buildProcesses() *gtkui.Box {
 	box := a.page("processes")
+	a.procChartCard = titledCard(a.tr("processes.chartTitle"))
+	a.procChartCard.AddCSSClass("chart-card")
+	a.procChartCard.Append(newWrapLabel(a.tr("processes.chartSub"), "dim"))
+	body := gtkui.NewBox(false, 20)
+	a.procChart = gtkui.NewDonutChart(200)
+	a.procChart.SetColors(donutPalette(a.theme), a.theme.Colors["text"], a.theme.Colors["border"])
+	body.Append(a.procChart)
+	a.procLegendBox = gtkui.NewBox(true, 10)
+	a.procLegendBox.SetHExpand(true)
+	body.Append(a.procLegendBox)
+	a.procChartCard.Append(body)
+	a.procChartCard.SetVisible(false)
+	box.Append(a.procChartCard)
+
 	a.procSummary = newLabel("", "card-title")
 	box.Append(a.procSummary)
 	a.procBox = gtkui.NewBox(true, 10)
@@ -794,14 +791,19 @@ func (a *app) buildProcesses() *gtkui.Box {
 
 func newProcessRow() processRowW {
 	root := card()
-	row := processRowW{root: root, title: newLabel("", "row-title"), detail: newWrapLabel("", "dim")}
-	row.bar = gtkui.NewProgressBar()
-	row.bar.SetShowText(false)
-	row.bar.AddCSSClass("rx")
-	row.bar.SetHExpand(true)
-	root.Append(row.title)
+	head := gtkui.NewBox(false, 12)
+	title := newLabel("", "row-title")
+	title.SetHExpand(true)
+	mem := newLabel("", "accent")
+	mem.SetXAlign(1)
+	head.Append(title)
+	head.Append(mem)
+	row := processRowW{
+		root: root, title: title, mem: mem,
+		detail: newWrapLabel("", "dim"),
+	}
+	root.Append(head)
 	root.Append(row.detail)
-	root.Append(row.bar)
 	return row
 }
 
@@ -812,6 +814,7 @@ func (a *app) updateProcesses(live liveSnapshot) {
 	procs, err := live.procs, live.procErr
 	if err != nil {
 		a.procSummary.SetText("")
+		a.procChartCard.SetVisible(false)
 		for _, row := range a.procRows {
 			row.root.SetVisible(false)
 		}
@@ -829,12 +832,36 @@ func (a *app) updateProcesses(live liveSnapshot) {
 		summary = joinNonEmpty(" · ", summary, a.tr("processes.truncated", maxProcessRows))
 	}
 	a.procSummary.SetText(summary)
-	maxRSS := uint64(0)
-	for i := 0; i < shown; i++ {
-		if procs[i].RSSBytes > maxRSS {
-			maxRSS = procs[i].RSSBytes
+
+	slices, total := processChartData(procs, maxProcessSlices)
+	a.procChartCard.SetVisible(len(slices) > 0)
+	values := make([]float64, len(slices))
+	donutColors := donutPalette(a.theme)
+	for i, sl := range slices {
+		values[i] = float64(sl.RSS)
+		for i >= len(a.procLegendRows) {
+			row := newProcessLegendRow()
+			a.procLegendRows = append(a.procLegendRows, row)
+			a.procLegendBox.Append(row.root)
 		}
+		row := a.procLegendRows[i]
+		row.root.SetVisible(true)
+		row.dot.SetColor(donutColors[i%len(donutColors)])
+		name := sl.Name
+		if sl.Other {
+			name = a.tr("processes.other")
+		}
+		row.name.SetText(name)
+		row.value.SetText(a.tr("processes.chartValue",
+			dashboard.FormatBytes(sl.RSS), l.decimal(sl.Share)))
 	}
+	for _, row := range a.procLegendRows[len(slices):] {
+		row.root.SetVisible(false)
+	}
+	if len(slices) > 0 {
+		a.procChart.SetSlices(values, dashboard.FormatBytes(total))
+	}
+
 	for i := 0; i < shown; i++ {
 		for i >= len(a.procRows) {
 			row := newProcessRow()
@@ -844,9 +871,8 @@ func (a *app) updateProcesses(live liveSnapshot) {
 		row := a.procRows[i]
 		row.root.SetVisible(true)
 		row.title.SetText(l.processTitle(procs[i]))
+		row.mem.SetText(dashboard.FormatBytes(procs[i].RSSBytes))
 		row.detail.SetText(l.processDetail(procs[i]))
-		row.bar.SetFraction(barFraction(float64(procs[i].RSSBytes), float64(maxRSS)))
-		row.bar.SetVisible(maxRSS > 0)
 	}
 	for _, row := range a.procRows[shown:] {
 		row.root.SetVisible(false)
@@ -1104,11 +1130,11 @@ func (a *app) buildUso() *gtkui.Box {
 	return box
 }
 
-func addUsagePair(box *gtkui.Box, title string) (rateRow, rateRow) {
+func addUsagePair(box *gtkui.Box, title string) (valueRow, valueRow) {
 	block := titledCard(title)
-	rx := newRateRow("rx")
+	rx := newValueRow("rx")
 	block.Append(rx.box())
-	tx := newRateRow("tx")
+	tx := newValueRow("tx")
 	block.Append(tx.box())
 	box.Append(block)
 	return rx, tx
@@ -1117,27 +1143,16 @@ func addUsagePair(box *gtkui.Box, title string) (rateRow, rateRow) {
 func (a *app) updateUso(snap dashboard.Snapshot) {
 	a.updateTrafficChart(a.usoChart, snap.Traffic)
 	u := snap.Usage
-	set := func(prefix string, r rateRow, bytes, scale uint64) {
-		r.label.SetText(prefix + dashboard.FormatBytes(bytes))
-		r.bar.SetFraction(barFraction(float64(bytes), float64(scale)))
+	set := func(label string, r valueRow, bytes uint64) {
+		r.label.SetText(label)
+		r.value.SetText(dashboard.FormatBytes(bytes))
 	}
-	maxUint := func(vals ...uint64) uint64 {
-		m := uint64(0)
-		for _, v := range vals {
-			if v > m {
-				m = v
-			}
-		}
-		return m
-	}
-	rxScale := maxUint(u.DayRxBytes, u.MonthRxBytes, u.ProjRxBytes)
-	txScale := maxUint(u.DayTxBytes, u.MonthTxBytes, u.ProjTxBytes)
-	set("↓ ", a.usoDayRx, u.DayRxBytes, rxScale)
-	set("↑ ", a.usoDayTx, u.DayTxBytes, txScale)
-	set("↓ ", a.usoMonthRx, u.MonthRxBytes, rxScale)
-	set("↑ ", a.usoMonthTx, u.MonthTxBytes, txScale)
-	set("↓ ", a.usoProjRx, u.ProjRxBytes, rxScale)
-	set("↑ ", a.usoProjTx, u.ProjTxBytes, txScale)
+	set("↓ "+a.tr("chart.legendRx"), a.usoDayRx, u.DayRxBytes)
+	set("↑ "+a.tr("chart.legendTx"), a.usoDayTx, u.DayTxBytes)
+	set("↓ "+a.tr("chart.legendRx"), a.usoMonthRx, u.MonthRxBytes)
+	set("↑ "+a.tr("chart.legendTx"), a.usoMonthTx, u.MonthTxBytes)
+	set("↓ "+a.tr("chart.legendRx"), a.usoProjRx, u.ProjRxBytes)
+	set("↑ "+a.tr("chart.legendTx"), a.usoProjTx, u.ProjTxBytes)
 }
 
 // --- Eventos ----------------------------------------------------------------

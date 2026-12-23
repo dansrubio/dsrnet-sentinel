@@ -136,9 +136,12 @@ page with socket classification and explicit observations. The Statistics page
 shows minute/hour/day history with a traffic chart, per-interface and
 per-destination breakdowns, peaks, an explicit note on the limits of persisted
 data and CSV/JSON export. A single Settings page combines refresh, language
-and 41 theme choices (Automatic plus 40 palettes with a primary-colour dot,
-including OLED, Matrix, Summer, Winter, Pinky, Cyberpunk, Dracula, Nord and
-Tokyo Night), with short press feedback and crossfade page transitions. The
+and appearance: a Light or Dark base theme plus nine simple colour
+combinations (Blue, Teal, Green, Purple, Pink, Red, Orange, Yellow and Grey),
+each with a true circular colour swatch, short press feedback and crossfade
+page transitions. Network, Processes and Traffic replace proportional bars
+with clear numeric values, and the process page adds a memory donut chart
+with a side legend and simple numbers; line charts use smooth curves. The
 About page shows the developer's GitHub profile photo and icon links with the
 network name. The interface speaks Spanish and English, and preferences are saved in
 `gui.json` next to `config.toml`. Snapshots and live host reads (sockets,

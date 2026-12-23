@@ -44,13 +44,12 @@ type app struct {
 	refreshBtn  *gtkui.Button
 
 	// Preferences and where they live.
-	prefs      prefs
-	prefsPath  string
-	dbPath     string
-	dataDir    string
-	systemDark bool
-	theme      themeSpec
-	charts     []*gtkui.Chart
+	prefs     prefs
+	prefsPath string
+	dbPath    string
+	dataDir   string
+	theme     themeSpec
+	charts    []*gtkui.Chart
 
 	// Navigation of the current content.
 	stack   *gtkui.Stack
@@ -75,6 +74,10 @@ type app struct {
 	connEmpty                                            *gtkui.Label
 	connRows                                             []connRowW
 	procSummary                                          *gtkui.Label
+	procChart                                            *gtkui.DonutChart
+	procChartCard                                        *gtkui.Box
+	procLegendBox                                        *gtkui.Box
+	procLegendRows                                       []processLegendRowW
 	procBox                                              *gtkui.Box
 	procEmpty                                            *gtkui.Label
 	procRows                                             []processRowW
@@ -93,8 +96,8 @@ type app struct {
 	devEmpty                                             *gtkui.Label
 	devNote                                              *gtkui.Label
 	devRows                                              []*deviceRowW
-	usoDayRx, usoDayTx, usoMonthRx, usoMonthTx           rateRow
-	usoProjRx, usoProjTx                                 rateRow
+	usoDayRx, usoDayTx, usoMonthRx, usoMonthTx           valueRow
+	usoProjRx, usoProjTx                                 valueRow
 	evSummary                                            *gtkui.Label
 	evBox                                                *gtkui.Box
 	evEmpty                                              *gtkui.Label
@@ -264,7 +267,6 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 	win.SetTitle("Network Inspector")
 	win.SetDefaultSize(1140, 740)
 	a.win = win
-	a.systemDark = gtkui.SystemPrefersDark() // read before we override it
 
 	header := gtkui.NewHeaderBar()
 	a.refreshBtn = gtkui.NewButtonFromIconName("view-refresh-symbolic")
@@ -334,6 +336,7 @@ func (a *app) buildContent() {
 	// The rows belong to the previous pages; they are created again on demand.
 	a.ifaceRows, a.pingRows, a.connRows, a.procRows, a.routeRows, a.neighborRows, a.devRows, a.evRows =
 		nil, nil, nil, nil, nil, nil, nil, nil
+	a.procChart, a.procChartCard, a.procLegendBox, a.procLegendRows = nil, nil, nil, nil
 	a.statsStatus, a.statsChart, a.statsChartEmpty, a.statsChartMeta, a.statsReloadBtn = nil, nil, nil, nil, nil
 	a.statsBucketSummary, a.statsBucketBox, a.statsBucketEmpty = nil, nil, nil
 	a.statsPeaksBox, a.statsPeaksEmpty = nil, nil
@@ -424,9 +427,9 @@ func (a *app) setLanguage(l lang) {
 	a.savePrefs() // after refresh, so a failure stays visible in the header
 }
 
-// setTheme saves and applies the selected theme identifier.
+// setTheme saves and applies the selected base and palette identifier.
 func (a *app) setTheme(theme string) {
-	a.prefs.Theme = theme
+	a.prefs.Theme = normalizeThemeID(theme)
 	a.applyTheme()
 	a.savePrefs()
 }
@@ -459,12 +462,19 @@ func (a *app) startAvatar() {
 
 // applyTheme reloads the single CSS provider with the matching palette.
 func (a *app) applyTheme() {
-	a.theme = resolveTheme(a.prefs.Theme, a.systemDark)
+	a.theme = resolveTheme(a.prefs.Theme)
 	gtkui.SetPreferDark(a.theme.Dark)
 	a.win.AddCSS(stylesheet(a.theme))
 	first, second, grid := chartPalette(a.theme)
 	for _, c := range a.charts {
 		c.SetColors(first, second, grid)
+	}
+	colors := donutPalette(a.theme)
+	if a.procChart != nil {
+		a.procChart.SetColors(colors, a.theme.Colors["text"], a.theme.Colors["border"])
+	}
+	for i, row := range a.procLegendRows {
+		row.dot.SetColor(colors[i%len(colors)])
 	}
 }
 

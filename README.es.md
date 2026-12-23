@@ -146,12 +146,15 @@ con clasificación de sockets y observaciones explícitas. La página
 Estadísticas muestra el histórico por minuto/hora/día con gráfica de tráfico,
 desglose por interfaz y destino, picos, una nota explícita sobre los límites
 de los datos persistidos y exportación CSV/JSON. Una única página
-Configuración reúne actualización, idioma y 41 opciones de tema (Automático
-más 40 paletas con un punto de su color principal, entre ellas OLED, Matrix,
-Summer, Winter, Pinky, Cyberpunk, Dracula, Nord y Tokyo Night), con respuesta
-breve al pulsar y transiciones de fundido entre paneles. La página Acerca de
-muestra la foto de perfil de GitHub del desarrollador y enlaces con icono y el
-nombre de la red. La interfaz está en español e inglés y las preferencias se
+Configuración reúne actualización, idioma y apariencia: un tema base Claro u
+Oscuro y nueve combinaciones de color sencillas (Azul, Turquesa, Verde,
+Morado, Rosa, Rojo, Naranja, Amarillo y Gris), cada una con un círculo de
+color dibujado de verdad, respuesta breve al pulsar y transiciones de fundido
+entre paneles. Red, Procesos y Tráfico sustituyen las barras proporcionales
+por valores numéricos claros, y la página de procesos añade una gráfica
+circular de memoria con leyenda al lado y números simples; las gráficas de
+líneas usan curvas suaves. La página Acerca de muestra la foto de perfil de
+GitHub del desarrollador y enlaces con icono y el nombre de la red. La interfaz está en español e inglés y las preferencias se
 guardan en `gui.json` junto a `config.toml`. Los snapshots y las lecturas vivas
 del host (sockets, procesos, rutas, vecinos e interfaces Wi-Fi) se ejecutan
 fuera del hilo GTK y en paralelo con la carga del almacén para que la interfaz

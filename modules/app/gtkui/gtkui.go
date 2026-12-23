@@ -17,6 +17,8 @@ extern gboolean goCloseRequest(void *data);
 extern gboolean goTick(void *data);
 extern gboolean goIdle(void *data);
 extern void goDrawChart(void *data, cairo_t *cr, int width, int height);
+extern void goDrawDot(void *data, cairo_t *cr, int width, int height);
+extern void goDrawDonut(void *data, cairo_t *cr, int width, int height);
 
 static void activate_cb(GtkApplication *app, void *data) { goActivate(data); }
 static void clicked_cb(GtkButton *btn, void *data) { goButtonClicked(data); }
@@ -27,6 +29,12 @@ static gboolean idle_cb(void *data) { return goIdle(data); }
 static guint add_idle(guint id) { return g_idle_add(idle_cb, GUINT_TO_POINTER(id)); }
 static void chart_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
 	goDrawChart(data, cr, width, height);
+}
+static void dot_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
+	goDrawDot(data, cr, width, height);
+}
+static void donut_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int height, gpointer data) {
+	goDrawDonut(data, cr, width, height);
 }
 
 static void connect_activate(void *app) {
@@ -50,6 +58,84 @@ static GtkWidget *new_chart_widget(int height) {
 	gtk_widget_set_vexpand(w, TRUE);
 	gtk_widget_set_size_request(w, -1, height);
 	return w;
+}
+static GtkWidget *new_square_widget(int size) {
+	GtkWidget *w = gtk_drawing_area_new();
+	gtk_widget_set_halign(w, GTK_ALIGN_CENTER);
+	gtk_widget_set_valign(w, GTK_ALIGN_CENTER);
+	gtk_widget_set_hexpand(w, FALSE);
+	gtk_widget_set_vexpand(w, FALSE);
+	gtk_widget_set_size_request(w, size, size);
+	return w;
+}
+static void set_dot_draw_data(GtkWidget *w, void *data) {
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), dot_draw_cb, data, NULL);
+}
+static void set_donut_draw_data(GtkWidget *w, void *data) {
+	gtk_drawing_area_set_draw_func(GTK_DRAWING_AREA(w), donut_draw_cb, data, NULL);
+}
+static void draw_dot(cairo_t *cr, int width, int height, double r, double g, double b) {
+	double side = width < height ? width : height;
+	double radius = side / 2.0 - 1.0;
+	if (radius <= 0.5) return;
+	cairo_arc(cr, width / 2.0, height / 2.0, radius, 0, 6.283185307179586);
+	cairo_set_source_rgba(cr, r, g, b, 1.0);
+	cairo_fill(cr);
+}
+static void draw_donut(cairo_t *cr, int width, int height, const double *vals, int n,
+		const double *colors, double tr, double tg, double tb,
+		double ar, double ag, double ab, const char *center) {
+	double side = width < height ? width : height;
+	double radius = side / 2.0 - 6.0;
+	if (radius <= 4.0) return;
+	double thickness = radius * 0.30;
+	double mid = radius - thickness / 2.0;
+	double cx = width / 2.0;
+	double cy = height / 2.0;
+	double total = 0.0;
+	for (int i = 0; i < n; i++) {
+		if (vals != NULL && vals[i] > 0) total += vals[i];
+	}
+	cairo_set_line_width(cr, thickness);
+	cairo_set_source_rgba(cr, tr, tg, tb, 1.0);
+	cairo_arc(cr, cx, cy, mid, 0, 6.283185307179586);
+	cairo_stroke(cr);
+	if (total > 0 && vals != NULL && colors != NULL) {
+		double start = -1.5707963267948966;
+		double gap = n > 1 ? 0.025 : 0.0;
+		for (int i = 0; i < n; i++) {
+			if (vals[i] <= 0) continue;
+			double sweep = 6.283185307179586 * vals[i] / total;
+			double g = sweep > gap * 2.0 ? gap : 0.0;
+			cairo_set_line_width(cr, thickness);
+			cairo_set_source_rgba(cr, colors[i*3], colors[i*3+1], colors[i*3+2], 1.0);
+			cairo_set_line_cap(cr, CAIRO_LINE_CAP_BUTT);
+			cairo_arc(cr, cx, cy, mid, start + g, start + sweep - g);
+			cairo_stroke(cr);
+			start += sweep;
+		}
+	}
+	if (center != NULL && center[0] != '\0') {
+		cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL, CAIRO_FONT_WEIGHT_BOLD);
+		double fs = radius * 0.33;
+		if (fs < 10.0) fs = 10.0;
+		cairo_set_font_size(cr, fs);
+		cairo_text_extents_t ext;
+		cairo_text_extents(cr, center, &ext);
+		double maxw = 2.0 * (radius - thickness) - 6.0;
+		if (maxw > 0 && ext.width > maxw) {
+			fs = fs * maxw / ext.width;
+			if (fs < 8.0) fs = 8.0;
+			cairo_set_font_size(cr, fs);
+			cairo_text_extents(cr, center, &ext);
+		}
+		cairo_set_source_rgba(cr, ar, ag, ab, 1.0);
+		double tx = cx - ext.width / 2.0 - ext.x_bearing;
+		double ty = cy - ext.height / 2.0 - ext.y_bearing;
+		cairo_move_to(cr, tx, ty);
+		cairo_show_text(cr, center);
+		cairo_new_path(cr);
+	}
 }
 static GtkWidget *new_drop_down(char **items) {
 	GtkStringList *list = gtk_string_list_new((const char * const *)items);
@@ -139,57 +225,81 @@ static double chart_clamp(double v, double max) {
 	if (v > max) return max;
 	return v;
 }
+static double chart_point_x(double pad, double w, int n, int i) {
+	return pad + w * (double)i / (double)(n - 1);
+}
+static double chart_point_y(double pad, double h, const double *vals, int i, double max) {
+	return pad + h * (1.0 - chart_clamp(vals[i], max) / max);
+}
+static void chart_smooth_path(cairo_t *cr, double pad, double w, double h,
+		const double *vals, int n, double max) {
+	double x0 = chart_point_x(pad, w, n, 0);
+	double y0 = chart_point_y(pad, h, vals, 0, max);
+	cairo_move_to(cr, x0, y0);
+	for (int i = 0; i < n - 1; i++) {
+		int i0 = i - 1 < 0 ? 0 : i - 1;
+		int i3 = i + 2 >= n ? n - 1 : i + 2;
+		double x1 = chart_point_x(pad, w, n, i);
+		double y1 = chart_point_y(pad, h, vals, i, max);
+		double x2 = chart_point_x(pad, w, n, i + 1);
+		double y2 = chart_point_y(pad, h, vals, i + 1, max);
+		double xa = chart_point_x(pad, w, n, i0);
+		double ya = chart_point_y(pad, h, vals, i0, max);
+		double xb = chart_point_x(pad, w, n, i3);
+		double yb = chart_point_y(pad, h, vals, i3, max);
+		cairo_curve_to(cr, x1 + (x2 - xa) / 6.0, y1 + (y2 - ya) / 6.0,
+			x2 - (xb - x1) / 6.0, y2 - (yb - y1) / 6.0, x2, y2);
+	}
+}
 static void chart_series(cairo_t *cr, double pad, double w, double h, const double *vals, int n,
 		double max, double r, double g, double b, int filled) {
 	if (vals == NULL || n <= 0 || max <= 0) return;
 	if (n == 1) {
-		double y = pad + h * (1.0 - chart_clamp(vals[0], max) / max);
+		double y = chart_point_y(pad, h, vals, 0, max);
 		cairo_set_source_rgba(cr, r, g, b, 1.0);
-		cairo_arc(cr, pad + w / 2.0, y, 3.5, 0, 6.283185307179586);
+		cairo_arc(cr, pad + w / 2.0, y, 4.0, 0, 6.283185307179586);
 		cairo_fill(cr);
 		return;
 	}
 	if (filled) {
 		cairo_move_to(cr, pad, pad + h);
-		for (int i = 0; i < n; i++) {
-			double x = pad + w * (double)i / (double)(n - 1);
-			double y = pad + h * (1.0 - chart_clamp(vals[i], max) / max);
-			cairo_line_to(cr, x, y);
-		}
+		cairo_line_to(cr, chart_point_x(pad, w, n, 0), chart_point_y(pad, h, vals, 0, max));
+		chart_smooth_path(cr, pad, w, h, vals, n, max);
 		cairo_line_to(cr, pad + w, pad + h);
 		cairo_close_path(cr);
-		cairo_set_source_rgba(cr, r, g, b, 0.18);
+		cairo_set_source_rgba(cr, r, g, b, 0.16);
 		cairo_fill(cr);
 	}
-	for (int i = 0; i < n; i++) {
-		double x = pad + w * (double)i / (double)(n - 1);
-		double y = pad + h * (1.0 - chart_clamp(vals[i], max) / max);
-		if (i == 0) cairo_move_to(cr, x, y); else cairo_line_to(cr, x, y);
-	}
+	chart_smooth_path(cr, pad, w, h, vals, n, max);
 	cairo_set_source_rgba(cr, r, g, b, 1.0);
-	cairo_set_line_width(cr, 2.2);
+	cairo_set_line_width(cr, 2.4);
 	cairo_set_line_join(cr, CAIRO_LINE_JOIN_ROUND);
 	cairo_set_line_cap(cr, CAIRO_LINE_CAP_ROUND);
 	cairo_stroke(cr);
-	double ly = pad + h * (1.0 - chart_clamp(vals[n - 1], max) / max);
-	cairo_arc(cr, pad + w, ly, 3.0, 0, 6.283185307179586);
+	double lx = chart_point_x(pad, w, n, n - 1);
+	double ly = chart_point_y(pad, h, vals, n - 1, max);
+	cairo_arc(cr, lx, ly, 3.8, 0, 6.283185307179586);
 	cairo_fill(cr);
 }
 static void draw_chart(cairo_t *cr, int width, int height,
 		const double *rx, int nrx, const double *tx, int ntx, double max,
 		double rxr, double rxg, double rxb, double txr, double txg, double txb,
 		double gr, double gg, double gb, int filled) {
-	double pad = 12.0;
+	double pad = 14.0;
 	double w = width - 2.0 * pad;
 	double h = height - 2.0 * pad;
 	if (w <= 0 || h <= 0) return;
 	cairo_set_line_width(cr, 1.0);
-	cairo_set_source_rgba(cr, gr, gg, gb, 0.55);
-	for (int i = 0; i <= 4; i++) {
+	cairo_set_source_rgba(cr, gr, gg, gb, 0.40);
+	for (int i = 1; i < 4; i++) {
 		double y = pad + h * (double)i / 4.0;
 		cairo_move_to(cr, pad, y);
 		cairo_line_to(cr, pad + w, y);
 	}
+	cairo_stroke(cr);
+	cairo_set_source_rgba(cr, gr, gg, gb, 0.70);
+	cairo_move_to(cr, pad, pad + h);
+	cairo_line_to(cr, pad + w, pad + h);
 	cairo_stroke(cr);
 	chart_series(cr, pad, w, h, tx, ntx, max, txr, txg, txb, filled);
 	chart_series(cr, pad, w, h, rx, nrx, max, rxr, rxg, rxb, filled);
@@ -315,6 +425,43 @@ func IdleAdd(f func()) {
 
 // chartStates holds the data of every chart widget, keyed by its pointer.
 var chartStates = make(map[unsafe.Pointer]*chartState)
+
+// dotStates and donutStates follow the same pattern for the circular widgets.
+var (
+	dotStates   = make(map[unsafe.Pointer]*dotState)
+	donutStates = make(map[unsafe.Pointer]*donutState)
+)
+
+//export goDrawDot
+func goDrawDot(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
+	st := dotStates[data]
+	if st == nil {
+		return
+	}
+	C.draw_dot(cr, width, height, C.double(st.color[0]), C.double(st.color[1]), C.double(st.color[2]))
+}
+
+//export goDrawDonut
+func goDrawDonut(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
+	st := donutStates[data]
+	if st == nil {
+		return
+	}
+	var vals *C.double
+	if len(st.slices) > 0 {
+		vals = (*C.double)(unsafe.Pointer(&st.slices[0]))
+	}
+	var colors *C.double
+	if len(st.slices) > 0 && len(st.colorsFlat) >= len(st.slices)*3 {
+		colors = (*C.double)(unsafe.Pointer(&st.colorsFlat[0]))
+	}
+	center := C.CString(st.center)
+	defer C.free(unsafe.Pointer(center))
+	C.draw_donut(cr, width, height, vals, C.int(len(st.slices)), colors,
+		C.double(st.trackColor[0]), C.double(st.trackColor[1]), C.double(st.trackColor[2]),
+		C.double(st.textColor[0]), C.double(st.textColor[1]), C.double(st.textColor[2]),
+		center)
+}
 
 //export goDrawChart
 func goDrawChart(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
@@ -901,6 +1048,100 @@ func (c *Chart) SetColors(firstHex, secondHex, gridHex string) {
 	c.state.secondColor = parseHexColor(secondHex)
 	c.state.gridColor = parseHexColor(gridHex)
 	C.queue_redraw_widget(c.c())
+}
+
+// --- ColorDot --------------------------------------------------------------
+
+type dotState struct {
+	color [3]float64
+}
+
+// ColorDot is a Cairo-drawn circle of a solid colour. Unlike a CSS-rounded
+// label it is always a perfect circle at any font or GTK theme scale.
+type ColorDot struct {
+	Widget
+	state *dotState
+}
+
+// NewColorDot creates a dot of size pixels showing hex ("#rrggbb").
+func NewColorDot(hex string, size int) *ColorDot {
+	w := C.new_square_widget(C.int(size))
+	ptr := unsafe.Pointer(w)
+	st := &dotState{color: parseHexColor(hex)}
+	dotStates[ptr] = st
+	C.set_dot_draw_data(w, ptr)
+	return &ColorDot{Widget: Widget{p: ptr}, state: st}
+}
+
+// SetColor changes the fill colour and requests a redraw.
+func (d *ColorDot) SetColor(hex string) {
+	d.state.color = parseHexColor(hex)
+	C.queue_redraw_widget(d.c())
+}
+
+// --- DonutChart ------------------------------------------------------------
+
+type donutState struct {
+	slices     []float64
+	palette    []string
+	colorsFlat []float64
+	textColor  [3]float64
+	trackColor [3]float64
+	center     string
+}
+
+// rebuildColors expands palette over the current slices so SetSlices and
+// SetColors can be called in any order.
+func (st *donutState) rebuildColors() {
+	n := len(st.slices)
+	if n == 0 || len(st.palette) == 0 {
+		st.colorsFlat = nil
+		return
+	}
+	flat := make([]float64, 0, n*3)
+	for i := 0; i < n; i++ {
+		c := parseHexColor(st.palette[i%len(st.palette)])
+		flat = append(flat, c[0], c[1], c[2])
+	}
+	st.colorsFlat = flat
+}
+
+// DonutChart wraps a GtkDrawingArea that draws proportional slices as a ring,
+// with an optional short text in the centre.
+type DonutChart struct {
+	Widget
+	state *donutState
+}
+
+// NewDonutChart creates a square donut chart of size pixels.
+func NewDonutChart(size int) *DonutChart {
+	w := C.new_square_widget(C.int(size))
+	ptr := unsafe.Pointer(w)
+	st := &donutState{
+		textColor:  [3]float64{0.2, 0.25, 0.33},
+		trackColor: [3]float64{0.85, 0.88, 0.92},
+	}
+	donutStates[ptr] = st
+	C.set_donut_draw_data(w, ptr)
+	return &DonutChart{Widget: Widget{p: ptr}, state: st}
+}
+
+// SetSlices replaces the slice values and the short centre text.
+func (d *DonutChart) SetSlices(values []float64, center string) {
+	d.state.slices = append([]float64(nil), values...)
+	d.state.center = center
+	d.state.rebuildColors()
+	C.queue_redraw_widget(d.c())
+}
+
+// SetColors sets the slice palette (cycled when shorter than the slices), the
+// centre text colour and the background ring colour from "#rrggbb" strings.
+func (d *DonutChart) SetColors(colors []string, textHex, trackHex string) {
+	d.state.palette = append([]string(nil), colors...)
+	d.state.textColor = parseHexColor(textHex)
+	d.state.trackColor = parseHexColor(trackHex)
+	d.state.rebuildColors()
+	C.queue_redraw_widget(d.c())
 }
 
 // parseHexColor turns "#rrggbb" into normalised RGB channels.

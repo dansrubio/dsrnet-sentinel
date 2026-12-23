@@ -64,18 +64,13 @@ func (a *app) buildProtocols() *gtkui.Box {
 	return box
 }
 
-// newProtoRow creates one reusable protocol card with a byte-share bar.
+// newProtoRow creates one reusable protocol card with its simple numbers.
 func newProtoRow() protoRowW {
 	root := card()
 	row := protoRowW{root: root, title: newLabel("", "row-title")}
 	row.detail = newLabel("", "dim")
-	row.bar = gtkui.NewProgressBar()
-	row.bar.SetShowText(false)
-	row.bar.AddCSSClass("accent")
-	row.bar.SetHExpand(true)
 	root.Append(row.title)
 	root.Append(row.detail)
-	root.Append(row.bar)
 	return row
 }
 

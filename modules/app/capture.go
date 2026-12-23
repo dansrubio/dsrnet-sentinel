@@ -38,7 +38,6 @@ type packetRowW struct {
 type protoRowW struct {
 	root          *gtkui.Box
 	title, detail *gtkui.Label
-	bar           *gtkui.ProgressBar
 }
 
 // defaultPCAPPath is the suggested file inside the application data
@@ -365,12 +364,6 @@ func (a *app) updatePacketViews() {
 					dashboard.FormatBytes(sum.TotalBytes)))
 			}
 		}
-		var maxBytes uint64
-		for _, ps := range sum.Protocols {
-			if ps.Bytes > maxBytes {
-				maxBytes = ps.Bytes
-			}
-		}
 		for i, ps := range sum.Protocols {
 			for i >= len(a.protoRows) {
 				row := newProtoRow()
@@ -386,7 +379,6 @@ func (a *app) updatePacketViews() {
 			}
 			row.detail.SetText(a.tr("protocols.row", ps.Packets,
 				dashboard.FormatBytes(ps.Bytes), l.decimal(pct)))
-			row.bar.SetFraction(barFraction(float64(ps.Bytes), float64(maxBytes)))
 		}
 		for _, row := range a.protoRows[len(sum.Protocols):] {
 			row.root.SetVisible(false)

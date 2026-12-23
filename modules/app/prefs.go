@@ -20,28 +20,7 @@ const prefsFile = "gui.json"
 // defaultRefreshSecs is the data reload interval until the user changes it.
 const defaultRefreshSecs = 1
 
-var (
-	refreshChoices = []int{1, 2, 5}
-	themeChoices   = []string{
-		"auto",
-		"oled", "matrix", "summer", "winter", "pinky",
-		"cyberpunk", "dracula", "nord", "tokyo-night", "sunset",
-		"sunrise", "forest", "ocean", "lavender", "rose-gold",
-		"cherry", "coffee", "mocha", "mint", "peach",
-		"sakura", "amber", "neon", "ghost", "carbon",
-		"arctic", "blood", "royal", "galaxy", "aurora",
-		"desert", "tropical", "candy", "plasma", "slate",
-		"lemon", "midnight", "ruby", "sapphire", "peacock",
-	}
-	// themeAliases migrates preferences saved before themes were renamed:
-	// light/dark moved to the automatic theme and the old combined OLED
-	// Matrix choice became Matrix.
-	themeAliases = map[string]string{
-		"light":       "auto",
-		"dark":        "auto",
-		"oled-matrix": "matrix",
-	}
-)
+var refreshChoices = []int{1, 2, 5}
 
 type prefs struct {
 	Language    lang   `json:"language"`
@@ -51,7 +30,7 @@ type prefs struct {
 }
 
 func defaultPrefs(l lang) prefs {
-	return prefs{Language: l, Theme: "auto", RefreshSecs: defaultRefreshSecs, AutoRefresh: true}
+	return prefs{Language: l, Theme: defaultThemeID, RefreshSecs: defaultRefreshSecs, AutoRefresh: true}
 }
 
 // loadPrefs reads path over the defaults. A missing file is not an error;
@@ -73,12 +52,7 @@ func loadPrefs(path string, fallback lang) (prefs, error) {
 	if p.Language != langES && p.Language != langEN {
 		p.Language = def.Language
 	}
-	if alias, ok := themeAliases[p.Theme]; ok {
-		p.Theme = alias
-	}
-	if !slices.Contains(themeChoices, p.Theme) {
-		p.Theme = def.Theme
-	}
+	p.Theme = normalizeThemeID(p.Theme)
 	if !slices.Contains(refreshChoices, p.RefreshSecs) {
 		p.RefreshSecs = def.RefreshSecs
 	}

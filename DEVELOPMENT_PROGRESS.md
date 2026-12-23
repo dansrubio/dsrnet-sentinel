@@ -6,7 +6,7 @@
 
 - **Última actualización:** 2026-12-22
 - **Fase actual:** Fase 7 — Optimización y estabilidad (completada); fases 0–7 completadas
-- **Última tarea completada:** Fase 7 (PCAP en flujo con cola acotada, lecturas vivas fuera del hilo GTK, guarda de secuencia en Wi-Fi, documentación de permisos/privacidad/CLI/instalación y verificación completa); antes: Fase 6, bloqueo de UI corregido, 40 temas con animaciones, Configuración unificada y Acerca de con foto de GitHub y enlaces
+- **Última tarea completada:** Rediseño de temas y gráficas (tema base claro/oscuro + 9 paletas de color simples, círculos Cairo reales, sin barras en Red/Procesos/Tráfico/Protocolos y gráfica circular de memoria por proceso con leyenda); antes: Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
 - **Herramienta en desarrollo:** Ninguna (todas las fases 0–7 completadas)
 - **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
@@ -76,8 +76,8 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
     rutas, vecinos e interfaces Wi-Fi (timeout de 3 s por fuente), en paralelo
     con la apertura/carga del store; la GUI solo renderiza el snapshot recibido.
   - `sections.go`: builders y actualización de cada sección (widgets reutilizados).
-  - `settings.go`: páginas Configuración (actualización, idioma, 40 temas y
-    origen de datos) y Acerca de (foto de perfil y redes con icono).
+  - `process_chart.go`: agregación pura de procesos por memoria para la gráfica circular (top 8 + «Otros» y porcentajes).
+  - `settings.go`: páginas Configuración (actualización, idioma, tema claro/oscuro, 9 paletas de color y origen de datos) y Acerca de (foto de perfil y redes con icono).
   - `avatar.go`: descarga y caché atómica de la foto de perfil de GitHub para
     Acerca de, con marcador neutro si falla.
   - `diagnostics.go`: página Diagnóstico interactivo (9 herramientas reales
@@ -88,9 +88,9 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
     motivos explícitos y conexiones clasificadas).
   - `stats.go`: página Estadísticas (histórico por intervalo, desglose,
     picos, límites de los datos persistidos y exportación CSV/JSON).
-  - `style.go`: hoja de estilos, 40 temas seleccionables más automático
-    (paletas base clara/oscura para `auto`), punto del color principal de cada
-    tema y animaciones CSS de pulsación.
+  - `style.go`: hoja de estilos, dos temas base (claro/oscuro), 9 paletas de
+    color con variante para cada base, migración de los temas antiguos y
+    animaciones CSS de pulsación.
   - `prefs.go`: preferencias del usuario (`gui.json` en el directorio de config).
   - `i18n.go`: catálogo de textos español/inglés.
   - `text.go`: textos según el idioma (fechas relativas, títulos
@@ -180,7 +180,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | Network Interfaces | [x] | Velocidades ↓/↑, estado, MAC, MTU, IP/máscara (CIDR) y gateway predeterminado (IPv4/IPv6) reales |
 | Dispositivos LAN | [x] | Hostname/IP/MAC/interfaz/fabricante/modelo (UPnP/mDNS) y botón para copiar todos los datos de cada dispositivo (antes: pestaña propia) |
 | Connections Monitor | [x] | Conexiones TCP/UDP con IP/puerto local y remoto, estado, UID, PID y proceso cuando es visible (página «Conexiones»; vivo, sin persistir) |
-| Processes Monitor | [x] | Procesos en ejecución con memoria RSS, tiempo de CPU acumulado, hilos y sockets abiertos (página «Procesos»; vivo, sin persistir) |
+| Processes Monitor | [x] | Gráfica circular de memoria por proceso con leyenda lateral y valores simples; lista de procesos con memoria RSS, tiempo de CPU acumulado, hilos y sockets abiertos (página «Procesos»; vivo, sin persistir) |
 | Routing Table | [x] | Rutas IPv4/IPv6 con destino CIDR, puerta de enlace, interfaz, métrica y rechazo (página «Rutas»; vivo, sin persistir) |
 | ARP / Neighbor Inspector | [x] | Vecinos IPv4/IPv6 con IP, MAC, interfaz y estado (REACHABLE, STALE, INCOMPLETE…), vía netlink y respaldo `/proc/net/arp` (página «Caché ARP / NDP»; vivo, sin persistir) |
 
@@ -190,7 +190,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 |---|---|---|
 | Traffic Monitor | [x] | Gráfica de descarga/subida en tiempo real (hasta 120 muestras) y acumulado hoy/mes/proyección real |
 | Packet Analyzer | [x] | Captura en vivo por interfaz con socket `AF_PACKET` (root o `CAP_NET_RAW`), búfer de 500 paquetes, lista de los 200 más recientes con resumen decodificado |
-| Protocol Statistics | [x] | Reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con barras comparativas |
+| Protocol Statistics | [x] | Reparto por protocolo del búfer actual (paquetes, bytes y porcentaje) con valores simples, sin barras |
 | PCAP Manager | [x] | Guardado atómico y carga en flujo de archivos PCAP clásicos (Ethernet, µs) que conserva solo los 500 paquetes más recientes, con cada registro limitado a 1 MiB |
 
 ### TAB 4 — Diagnostics
@@ -241,7 +241,7 @@ Estados: `[ ]` no iniciada · `[~]` en desarrollo · `[x]` completada · `[!]` b
 | About the Project | [x] | Descripción exacta pedida, versión real de build y enlace al repositorio con icono y nombre visible |
 | Developer (Telegram/GitHub) | [x] | Foto de perfil de GitHub descargada en segundo plano y cacheada (con marcador si falla); enlaces a Telegram y GitHub con icono y nombre de la red |
 | Application Information | [x] | SO/kernel/arq. reales (`platform.KernelRelease` + runtime) |
-| Configuration | [x] | Página única (antigua Configuración + Opciones): actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN y 41 temas (Automático + 40 paletas con punto de color principal), origen de datos y restablecimiento; sin elementos pendientes |
+| Configuration | [x] | Página única (antigua Configuración + Opciones): actualización automática e intervalo de refresco (1 s defecto, 2/5 s, pausa), idioma ES/EN, tema base claro/oscuro, 9 paletas de color con círculos reales, origen de datos y restablecimiento; sin elementos pendientes |
 
 ### Sistema de actualización en tiempo real
 
@@ -885,6 +885,42 @@ Pasos completados:
 7. **Estado final:** completada.
 8. **Próxima fase:** ninguna; mantenimiento.
 
+### Rediseño de temas y gráficas (2026-12-22)
+
+1. **Temas simplificados:** `style.go` sustituye el catálogo de 40 temas por
+   dos temas base (`light` y `dark`) y 9 paletas de color (azul, turquesa,
+   verde, morado, rosa, rojo, naranja, amarillo y gris), cada una con acento y
+   color de texto propios para cada base. La interfaz de Configuración separa
+   el selector Claro/Oscuro de las combinaciones de color; los valores antiguos
+   de `gui.json` se migran al tema nuevo más cercano y los desconocidos caen en
+   `light-blue`. Catálogo ES/EN y pruebas actualizados.
+2. **Círculos reales:** se añadió `gtkui.ColorDot`, un `GtkDrawingArea` que
+   dibuja con Cairo un círculo perfecto y se actualiza al cambiar de tema base;
+   los puntos de color de Configuración y la leyenda de la gráfica de procesos
+   lo usan en lugar de etiquetas con `border-radius`.
+3. **Fuera barras confusas:** Red (rx/tx por interfaz y pings), Procesos
+   (memoria), Tráfico (consumo de hoy/mes/proyección) y Protocolos muestran
+   valores numéricos claros y alineados en lugar de `GtkProgressBar`; se
+   eliminaron los helpers de barras y las fracciones proporcionales.
+4. **Gráfica circular por proceso:** nuevo `gtkui.DonutChart` (Cairo) y helper
+   puro `process_chart.go`, que agrupa procesos del mismo nombre, ignora los de
+   RSS cero, muestra hasta 8 porciones y agrupa el resto en «Otros», con el
+   total en el centro. La página Procesos muestra la gráfica con una leyenda
+   lateral (círculo, nombre, memoria y porcentaje) y la lista de procesos con
+   memoria a la derecha del nombre.
+5. **Gráficas de líneas mejoradas:** el `Chart` Cairo dibuja curvas suaves,
+   relleno tenue, punto final y rejilla más limpia; conserva su API y los
+   colores se actualizan al cambiar de tema.
+6. **Archivos:** `modules/app/style.go`, `style_test.go`, `prefs.go`,
+   `prefs_test.go`, `settings.go`, `sections.go`, `capture.go`, `traffic.go`,
+   `text.go`, `text_test.go`, `window.go`, `i18n.go`, `process_chart.go`
+   (nuevo), `process_chart_test.go` (nuevo), `gtkui/gtkui.go`, `README.md`,
+   `README.es.md`, `DEVELOPMENT_PROGRESS.md`.
+7. **Pruebas:** catálogo de temas base y paletas, colores válidos y CSS,
+   migración de todos los identificadores antiguos, preferencias, agregación y
+   porcentajes de la gráfica de procesos, textos ES/EN; `go vet` y
+   `go test -race` de la app y compilación CGO con `make app`.
+
 ## 9. Estado actual del proyecto
 
 - **Fases 0–7 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
@@ -953,22 +989,21 @@ documentados en la sección 7 y explicados en la propia interfaz:
    Snapshot para TUI y GUI; cero SQL fuera de `modules/store`.
 5. **Sin `os/exec` fuera de `modules/platform`** (ni en comentarios): criterio
    del responsable del proyecto, verificado con grep.
-6. **Widgets reutilizados** en la GUI: los refrescos actualizan textos/barras,
-   nunca reconstruyen el layout.
+6. **Widgets reutilizados** en la GUI: los refrescos actualizan textos, valores
+   y gráficas, nunca reconstruyen el layout.
 7. **Read-only estricto:** la app abre la DB con `OpenReadOnly`; si no existe,
    lo explica y sugiere iniciar `sentineld`.
 8. **Un solo timer central** (`gtkui.TimeoutAdd` de 1 s): el intervalo de datos
    es múltiplo del tick (1/2/5 s) y se puede pausar; no hay temporizadores por
    módulo ni cargas duplicadas.
 9. **Temas por recarga de un único proveedor CSS:** `AddCSS` reutiliza un solo
-   `GtkCssProvider`; `auto` resuelve a claro/oscuro según el sistema y hay 41
-   opciones (Automático más 40 paletas: OLED, Matrix, Summer, Winter, Pinky,
-   Cyberpunk, Dracula, Nord, Tokyo Night, Sunset, Sunrise, Forest, Ocean,
-   Lavender, Rose Gold, Cherry, Coffee, Mocha, Mint, Peach, Sakura, Amber, Neon,
-   Ghost, Carbon, Arctic, Blood, Royal, Galaxy, Aurora, Desert, Tropical, Candy,
-   Plasma, Slate, Lemon, Midnight, Ruby, Sapphire y Peacock) con punto de color
-   principal, transiciones CSS y fundido cruzado de 140 ms, sin reconstruir
-   widgets; los valores antiguos `light`/`dark`/`oled-matrix` se migran al cargar.
+   `GtkCssProvider`; la apariencia combina un tema base claro u oscuro con 9
+   paletas de color simples (Azul, Turquesa, Verde, Morado, Rosa, Rojo, Naranja,
+   Amarillo y Gris), cada paleta tiene su variante clara y oscura y los círculos
+   del selector son widgets `ColorDot` dibujados con Cairo (siempre círculos
+   perfectos). Los identificadores antiguos de `gui.json` se migran al cargar
+   (`light`/`dark`/`auto` y los 40 nombres anteriores). Las transiciones CSS y
+   el fundido cruzado de 140 ms se mantienen sin reconstruir widgets.
 10. **Estados honestos sin bloques pendientes:** las páginas muestran datos
     reales o estados vacíos explicativos; los límites intencionales (histórico
     no persistido, Wi-Fi sin hardware/permisos, captura sin privilegios) se

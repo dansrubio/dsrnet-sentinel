@@ -42,11 +42,14 @@ func segmented(labels []string, selected int, onSelect func(int)) (*gtkui.Box, f
 	return row, mark
 }
 
-// themePicker is a wrapping set of theme buttons, each showing the theme
-// name and a dot of its primary colour. Exactly one is selected.
-func themePicker(ids, labels []string, selected int, onSelect func(int)) (*gtkui.FlowBox, func(int)) {
+// palettePicker builds one button per accent colour, each with a real
+// Cairo-drawn circle of the colour for the active base. It returns the
+// buttons' dots and a function to mark the selected palette.
+func palettePicker(lang lang, dark bool, selected int,
+	onSelect func(int)) (*gtkui.FlowBox, []*gtkui.ColorDot, func(int)) {
 	box := gtkui.NewFlowBox()
-	buttons := make([]*gtkui.Button, len(labels))
+	buttons := make([]*gtkui.Button, len(paletteChoices))
+	dots := make([]*gtkui.ColorDot, len(paletteChoices))
 	mark := func(choice int) {
 		for j, b := range buttons {
 			if j == choice {
@@ -56,12 +59,12 @@ func themePicker(ids, labels []string, selected int, onSelect func(int)) (*gtkui
 			}
 		}
 	}
-	for i, label := range labels {
+	for i, id := range paletteChoices {
 		row := gtkui.NewBox(false, 8)
-		dot := newLabel("", "theme-dot")
-		dot.AddCSSClass("theme-dot-" + ids[i])
+		dot := gtkui.NewColorDot(paletteAccent(id, dark), 16)
+		dots[i] = dot
 		row.Append(dot)
-		row.Append(newLabel(label, ""))
+		row.Append(newLabel(lang.t("palette."+id), ""))
 		buttons[i] = gtkui.NewButton()
 		buttons[i].SetChild(row)
 		buttons[i].AddCSSClass("nav-item")
@@ -72,7 +75,7 @@ func themePicker(ids, labels []string, selected int, onSelect func(int)) (*gtkui
 		box.Append(buttons[i])
 	}
 	mark(selected)
-	return box, mark
+	return box, dots, mark
 }
 
 // savePrefs persists the preferences, telling the user when that fails.
@@ -132,18 +135,45 @@ func (a *app) buildSettings() *gtkui.Box {
 	box.Append(language)
 
 	theme := titledCard(a.tr("settings.theme"))
-	names = make([]string, len(themeChoices))
-	current = 0
-	for i, key := range themeChoices {
-		names[i] = a.tr("theme." + key)
-		if key == a.prefs.Theme {
-			current = i
+	baseCurrent := 0
+	if a.theme.Dark {
+		baseCurrent = 1
+	}
+	paletteCurrent := 0
+	for i, id := range paletteChoices {
+		if id == a.theme.Palette {
+			paletteCurrent = i
 		}
 	}
-	themes, markTheme := themePicker(themeChoices, names, current, func(i int) {
-		a.setTheme(themeChoices[i])
+	var paletteDots []*gtkui.ColorDot
+	updateDots := func(dark bool) {
+		for i, dot := range paletteDots {
+			dot.SetColor(paletteAccent(paletteChoices[i], dark))
+		}
+	}
+	baseCard := gtkui.NewBox(true, 6)
+	baseCard.Append(newLabel(a.tr("settings.themeBase"), "dim"))
+	baseLabels := []string{a.tr("theme.light"), a.tr("theme.dark")}
+	baseRow, markBase := segmented(baseLabels, baseCurrent, func(i int) {
+		base := themeBases[i]
+		palette := a.theme.Palette
+		if palette == "" {
+			palette = defaultThemePalette
+		}
+		updateDots(base == "dark")
+		a.setTheme(themeID(base, palette))
 	})
-	theme.Append(themes)
+	baseCard.Append(baseRow)
+	theme.Append(baseCard)
+
+	paletteBox, dots, markPalette := palettePicker(a.prefs.Language, a.theme.Dark, paletteCurrent, func(i int) {
+		a.setTheme(themeID(a.theme.Base, paletteChoices[i]))
+	})
+	paletteDots = dots
+	colorCard := gtkui.NewBox(true, 6)
+	colorCard.Append(newLabel(a.tr("settings.themeColor"), "dim"))
+	colorCard.Append(paletteBox)
+	theme.Append(colorCard)
 	box.Append(theme)
 
 	source := titledCard(a.tr("settings.source"))
@@ -158,7 +188,9 @@ func (a *app) buildSettings() *gtkui.Box {
 		def := defaultPrefs(a.prefs.Language)
 		a.prefs.RefreshSecs, a.prefs.AutoRefresh = def.RefreshSecs, def.AutoRefresh
 		markInterval(0) // the default is the first choice
-		markTheme(0)    // "auto"; the language is kept on purpose
+		markBase(0)     // default light base; the language is kept on purpose
+		markPalette(0)  // default blue palette
+		updateDots(false)
 		auto.SetActive(def.AutoRefresh)
 		a.setTheme(def.Theme)
 		a.savePrefs()

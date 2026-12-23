@@ -11,133 +11,138 @@ import (
 
 var colorKey = regexp.MustCompile(`^#[0-9a-f]{6}$`)
 
-// themeCatalog is the list of selectable themes requested for the UI, in
-// display order, and whether each one is dark.
-var themeCatalog = []struct {
-	id   string
-	dark bool
-}{
-	{"oled", true}, {"matrix", true}, {"summer", false}, {"winter", false},
-	{"pinky", false}, {"cyberpunk", true}, {"dracula", true}, {"nord", true},
-	{"tokyo-night", true}, {"sunset", true}, {"sunrise", false}, {"forest", true},
-	{"ocean", true}, {"lavender", false}, {"rose-gold", false}, {"cherry", false},
-	{"coffee", false}, {"mocha", true}, {"mint", false}, {"peach", false},
-	{"sakura", false}, {"amber", true}, {"neon", true}, {"ghost", false},
-	{"carbon", true}, {"arctic", false}, {"blood", true}, {"royal", true},
-	{"galaxy", true}, {"aurora", true}, {"desert", false}, {"tropical", false},
-	{"candy", false}, {"plasma", true}, {"slate", true}, {"lemon", false},
-	{"midnight", true}, {"ruby", true}, {"sapphire", true}, {"peacock", true},
-}
-
-func TestThemeChoicesCatalog(t *testing.T) {
-	if len(themeChoices) != len(themeCatalog)+1 || themeChoices[0] != "auto" {
-		t.Fatalf("themeChoices = %q, want auto plus %d themes", themeChoices, len(themeCatalog))
+// TestThemeCatalog checks that the light and dark bases combine with every
+// simple colour palette into a unique canonical identifier.
+func TestThemeCatalog(t *testing.T) {
+	if len(themeBases) != 2 || themeBases[0] != "light" || themeBases[1] != "dark" {
+		t.Fatalf("themeBases = %q, want [light dark]", themeBases)
 	}
-	for i, tc := range themeCatalog {
-		if got := themeChoices[i+1]; got != tc.id {
-			t.Errorf("themeChoices[%d] = %q, want %q", i+1, got, tc.id)
-		}
+	if len(paletteChoices) == 0 || len(paletteChoices) > 12 {
+		t.Fatalf("paletteChoices = %q, want a short list of colours", paletteChoices)
 	}
-	for _, removed := range []string{"light", "dark", "oled-matrix"} {
-		for _, choice := range themeChoices {
-			if choice == removed {
-				t.Errorf("themeChoices still offers %q", removed)
+	seen := make(map[string]bool)
+	for _, base := range themeBases {
+		for _, palette := range paletteChoices {
+			id := themeID(base, palette)
+			if seen[id] {
+				t.Errorf("duplicate theme identifier %q", id)
+			}
+			seen[id] = true
+			spec := resolveTheme(id)
+			if spec.ID != id || spec.Base != base || spec.Palette != palette {
+				t.Errorf("resolveTheme(%q) = %+v", id, spec)
+			}
+			if spec.Dark != (base == "dark") {
+				t.Errorf("resolveTheme(%q).Dark = %v", id, spec.Dark)
+			}
+			if pair, ok := catalog["theme."+base]; !ok || pair[0] == "" || pair[1] == "" {
+				t.Errorf("missing label for base theme %q", base)
+			}
+			if pair, ok := catalog["palette."+palette]; !ok || pair[0] == "" || pair[1] == "" {
+				t.Errorf("missing label for palette %q", palette)
 			}
 		}
 	}
+	if !seen[defaultThemeID] {
+		t.Errorf("defaultThemeID %q is not a valid combination", defaultThemeID)
+	}
 }
 
-func TestThemesCoverEveryChoice(t *testing.T) {
+func TestThemeColorsComplete(t *testing.T) {
 	keys := []string{"bg", "surface", "sidebar", "border", "text", "muted",
 		"accent", "on_accent", "hover", "good", "danger", "warn", "rx", "tx"}
-	seen := make(map[string]string)
-	for _, choice := range themeChoices {
-		if choice == "auto" {
-			continue
-		}
-		spec := resolveTheme(choice, false)
-		if spec.ID != choice {
-			t.Errorf("resolveTheme(%q) returned theme %q", choice, spec.ID)
-		}
-		if prev, dup := seen[spec.ID]; dup {
-			t.Errorf("theme %q is selected twice (%s)", spec.ID, prev)
-		}
-		seen[spec.ID] = choice
-		if len(spec.Colors) != len(keys) {
-			t.Errorf("theme %q has %d colours, want %d", choice, len(spec.Colors), len(keys))
-		}
-		for _, key := range keys {
-			colour, ok := spec.Colors[key]
-			if !ok {
-				t.Errorf("theme %q is missing colour %q", choice, key)
-				continue
+	for _, base := range themeBases {
+		for _, palette := range paletteChoices {
+			id := themeID(base, palette)
+			spec := resolveTheme(id)
+			if len(spec.Colors) != len(keys) {
+				t.Errorf("theme %q has %d colours, want %d", id, len(spec.Colors), len(keys))
 			}
-			if !colorKey.MatchString(colour) {
-				t.Errorf("theme %q colour %q = %q, want #rrggbb", choice, key, colour)
+			css := stylesheet(spec)
+			for _, key := range keys {
+				colour, ok := spec.Colors[key]
+				if !ok {
+					t.Errorf("theme %q is missing colour %q", id, key)
+					continue
+				}
+				if !colorKey.MatchString(colour) {
+					t.Errorf("theme %q colour %q = %q, want #rrggbb", id, key, colour)
+				}
+				if !strings.Contains(css, "@define-color "+key+" "+colour+";") {
+					t.Errorf("stylesheet(%q) does not define %s %s", id, key, colour)
+				}
 			}
-			if !strings.Contains(stylesheet(spec), "@define-color "+key+" "+colour+";") {
-				t.Errorf("stylesheet(%q) does not define %s %s", choice, key, colour)
+			first, second, grid := chartPalette(spec)
+			if first != spec.Colors["rx"] || second != spec.Colors["tx"] || grid != spec.Colors["border"] {
+				t.Errorf("chartPalette(%q) = %q, %q, %q", id, first, second, grid)
 			}
-		}
-		first, second, grid := chartPalette(spec)
-		if first != spec.Colors["rx"] || second != spec.Colors["tx"] || grid != spec.Colors["border"] {
-			t.Errorf("chartPalette(%q) = %q, %q, %q", choice, first, second, grid)
-		}
-		if pair, ok := catalog["theme."+choice]; !ok || pair[0] == "" || pair[1] == "" {
-			t.Errorf("missing Spanish/English label for theme %q", choice)
-		}
-	}
-	for _, tc := range themeCatalog {
-		if _, ok := seen[tc.id]; !ok {
-			t.Errorf("themeChoices is missing %q", tc.id)
-		}
-	}
-	if _, ok := catalog["theme.auto"]; !ok {
-		t.Errorf("missing label for theme.auto")
-	}
-}
-
-func TestThemeResolution(t *testing.T) {
-	if got := resolveTheme("auto", false).ID; got != "light" {
-		t.Errorf("auto with light system = %q, want light", got)
-	}
-	if got := resolveTheme("auto", true).ID; got != "dark" {
-		t.Errorf("auto with dark system = %q, want dark", got)
-	}
-	if got := resolveTheme("does-not-exist", true).ID; got != "light" {
-		t.Errorf("unknown theme = %q, want light fallback", got)
-	}
-	for _, tc := range themeCatalog {
-		spec := resolveTheme(tc.id, false)
-		if spec.Dark != tc.dark {
-			t.Errorf("theme %q Dark = %v, want %v", tc.id, spec.Dark, tc.dark)
-		}
-		if got := resolveTheme(tc.id, true).ID; got != tc.id {
-			t.Errorf("explicit theme %q followed system preference to %q", tc.id, got)
 		}
 	}
 }
 
-func TestStylesheetThemeDotsAndAnimations(t *testing.T) {
-	light := resolveTheme("auto", false)
-	css := stylesheet(light)
-	if !strings.Contains(css, ".theme-dot-oled { background-color: "+themes["oled"].Colors["accent"]+"; }") {
-		t.Errorf("stylesheet lacks the OLED theme dot colour")
+func TestThemeMigration(t *testing.T) {
+	if got := resolveTheme("does-not-exist").ID; got != defaultThemeID {
+		t.Errorf("unknown theme = %q, want %q", got, defaultThemeID)
 	}
-	if !strings.Contains(css, ".theme-dot-auto { background-color: "+themes["light"].Colors["accent"]+"; }") {
-		t.Errorf("stylesheet lacks the automatic theme dot colour")
-	}
-	for _, tc := range themeCatalog {
-		want := ".theme-dot-" + tc.id + " { background-color: " + themes[tc.id].Colors["accent"] + "; }"
-		if !strings.Contains(css, want) {
-			t.Errorf("stylesheet missing dot rule %q", want)
+	for old, want := range map[string]string{
+		"auto": "light-blue", "light": "light-blue", "dark": "dark-blue",
+		"oled": "dark-gray", "matrix": "dark-green", "oled-matrix": "dark-green",
+		"forest": "dark-green", "neon": "dark-green", "sunset": "dark-orange",
+		"blood": "dark-red", "ghost": "light-gray",
+	} {
+		if got := normalizeThemeID(old); got != want {
+			t.Errorf("normalizeThemeID(%q) = %q, want %q", old, got, want)
 		}
 	}
+	for _, legacy := range legacyThemes {
+		if spec := resolveTheme(legacy); spec.ID != legacy {
+			t.Errorf("legacy target %q resolves to %q", legacy, spec.ID)
+		}
+	}
+	for _, base := range themeBases {
+		for _, palette := range paletteChoices {
+			id := themeID(base, palette)
+			if got := normalizeThemeID(id); got != id {
+				t.Errorf("normalizeThemeID(%q) = %q", id, got)
+			}
+		}
+	}
+	if got := paletteAccent("missing", false); got != palettes[defaultThemePalette].light.accent {
+		t.Errorf("unknown palette accent = %q", got)
+	}
+}
+
+func TestDonutPalette(t *testing.T) {
+	for _, base := range themeBases {
+		for _, palette := range paletteChoices {
+			spec := resolveTheme(themeID(base, palette))
+			colors := donutPalette(spec)
+			if len(colors) != maxProcessSlices+1 {
+				t.Fatalf("donutPalette(%q) has %d colours, want %d", spec.ID, len(colors), maxProcessSlices+1)
+			}
+			for i, colour := range colors {
+				if !colorKey.MatchString(colour) {
+					t.Errorf("donutPalette(%q)[%d] = %q, want #rrggbb", spec.ID, i, colour)
+				}
+			}
+			if colors[0] != spec.Colors["accent"] {
+				t.Errorf("donutPalette(%q)[0] = %q, want accent %q", spec.ID, colors[0], spec.Colors["accent"])
+			}
+		}
+	}
+}
+
+func TestStylesheetRules(t *testing.T) {
+	css := stylesheet(resolveTheme(defaultThemeID))
 	for _, rule := range []string{
-		"transition-property:", "transition-duration:", ":active", ".social-link", ".avatar",
+		"transition-property:", "transition-duration:", ":active", ".social-link",
+		".avatar", ".chart-card", ".metric-tile", ".selected",
 	} {
 		if !strings.Contains(css, rule) {
 			t.Errorf("stylesheet missing %q", rule)
 		}
+	}
+	if strings.Contains(css, ".theme-dot") {
+		t.Errorf("stylesheet still contains the old CSS theme dots")
 	}
 }
