@@ -3,6 +3,12 @@
 // Used by style.go, settings.go, window.go and about.go; depends only on the standard library.
 package main
 
+import (
+	"slices"
+	"strings"
+	"unicode"
+)
+
 // extraTheme is one unlockable theme: its canonical id, name catalog key,
 // wallpaper asset, minimalist motif painter and complete colour palette.
 type extraTheme struct {
@@ -146,6 +152,96 @@ var extraThemes = []extraTheme{
 			"rx": "#ff2e2e", "tx": "#4fc3ff",
 		},
 	},
+	{
+		ID: "extra-usa", NameKey: "extra.usa", Motif: "usa",
+		Background: "assets/backgrounds/usa.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#07101f", "surface": "#10213b", "sidebar": "#0a1629", "border": "#2f5b9e",
+			"text": "#f5f8ff", "muted": "#a9bddb", "accent": "#ff3b4e", "on_accent": "#ffffff",
+			"hover": "#17325a", "good": "#36d399", "danger": "#ff5a6a", "warn": "#ffd447",
+			"rx": "#ff3b4e", "tx": "#4d8dff",
+		},
+	},
+	{
+		ID: "extra-cuba", NameKey: "extra.cuba", Motif: "cuba",
+		Background: "assets/backgrounds/cuba.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#06131c", "surface": "#0e2430", "sidebar": "#091a24", "border": "#2e718d",
+			"text": "#f4fbff", "muted": "#9fc4d2", "accent": "#ef3340", "on_accent": "#ffffff",
+			"hover": "#173746", "good": "#3de0a0", "danger": "#ff4d5e", "warn": "#ffd84d",
+			"rx": "#ef3340", "tx": "#3d8bff",
+		},
+	},
+	{
+		ID: "extra-comunismo", NameKey: "extra.comunismo", Motif: "comunismo",
+		Background: "assets/backgrounds/comunismo.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#120404", "surface": "#240808", "sidebar": "#1a0606", "border": "#8a1f1f",
+			"text": "#fff0e6", "muted": "#d9a3a3", "accent": "#ff2a2a", "on_accent": "#ffffff",
+			"hover": "#381010", "good": "#7ce38b", "danger": "#ff4d4d", "warn": "#ffd23f",
+			"rx": "#ff2a2a", "tx": "#ffd23f",
+		},
+	},
+	{
+		ID: "extra-dexter", NameKey: "extra.dexter", Motif: "dexter",
+		Background: "assets/backgrounds/dexter.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#081214", "surface": "#102225", "sidebar": "#0b191b", "border": "#1f5c63",
+			"text": "#f0fbfb", "muted": "#95bcc0", "accent": "#d7263d", "on_accent": "#ffffff",
+			"hover": "#173034", "good": "#3ddc97", "danger": "#ff3b4e", "warn": "#ffd166",
+			"rx": "#d7263d", "tx": "#4dd0c8",
+		},
+	},
+	{
+		ID: "extra-money", NameKey: "extra.money", Motif: "money",
+		Background: "assets/backgrounds/money.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#04130a", "surface": "#0b2414", "sidebar": "#071b0e", "border": "#2c6e3f",
+			"text": "#effff3", "muted": "#9cc7a8", "accent": "#39ff88", "on_accent": "#03210d",
+			"hover": "#12351f", "good": "#39ff88", "danger": "#ff4d6d", "warn": "#ffd23f",
+			"rx": "#39ff88", "tx": "#ffd23f",
+		},
+	},
+	{
+		ID: "extra-gta6", NameKey: "extra.gta6", Motif: "gta6",
+		Background: "assets/backgrounds/gta6.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#12061f", "surface": "#23103b", "sidebar": "#190a2b", "border": "#7a3fb8",
+			"text": "#fff2ff", "muted": "#d5a9ea", "accent": "#ff46b5", "on_accent": "#1a0616",
+			"hover": "#321552", "good": "#3dffb0", "danger": "#ff4d6d", "warn": "#ffb347",
+			"rx": "#ff46b5", "tx": "#ffb347",
+		},
+	},
+	{
+		ID: "extra-japon", NameKey: "extra.japon", Motif: "japon",
+		Background: "assets/backgrounds/japon.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#0c0a18", "surface": "#19152e", "sidebar": "#121024", "border": "#4a447a",
+			"text": "#fff7f2", "muted": "#c3bbd9", "accent": "#ff4d5a", "on_accent": "#ffffff",
+			"hover": "#242043", "good": "#5de2a5", "danger": "#ff4d5a", "warn": "#ffd27d",
+			"rx": "#ff4d5a", "tx": "#ffd7a8",
+		},
+	},
+	{
+		ID: "extra-espana", NameKey: "extra.espana", Motif: "espana",
+		Background: "assets/backgrounds/espana.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#180606", "surface": "#2b0c0c", "sidebar": "#200909", "border": "#9e2a2a",
+			"text": "#fff5e8", "muted": "#e0b6a6", "accent": "#ffc400", "on_accent": "#241800",
+			"hover": "#3d1414", "good": "#5de28f", "danger": "#ff4d4d", "warn": "#ffc400",
+			"rx": "#ffc400", "tx": "#ff5a5f",
+		},
+	},
+	{
+		ID: "extra-toxic", NameKey: "extra.toxic", Motif: "toxic",
+		Background: "assets/backgrounds/toxic.jpg", Dark: true,
+		Colors: map[string]string{
+			"bg": "#0a0e08", "surface": "#171f10", "sidebar": "#10160b", "border": "#4f6b28",
+			"text": "#f7ffe9", "muted": "#b7c99a", "accent": "#b6ff3b", "on_accent": "#142000",
+			"hover": "#253117", "good": "#b6ff3b", "danger": "#ff4d4d", "warn": "#ffe14d",
+			"rx": "#b6ff3b", "tx": "#39ffd0",
+		},
+	},
 }
 
 // extraThemeByID returns the extra theme with the given canonical identifier.
@@ -172,4 +268,97 @@ func extraThemeIDForMotif(motif string) string {
 		}
 	}
 	return ""
+}
+
+// extraThemeAliases lists extra accepted names when redeeming each theme.
+var extraThemeAliases = map[string][]string{
+	"extra-usa":       {"Estados Unidos", "EEUU", "EE. UU.", "United States", "America"},
+	"extra-cuba":      {"República de Cuba", "Republic of Cuba"},
+	"extra-comunismo": {"Communism", "Comunista"},
+	"extra-dexter":    {"Dexter Morgan"},
+	"extra-money":     {"Dinero", "Cash", "Billetes"},
+	"extra-gta6":      {"GTA VI", "GTA 6", "Grand Theft Auto VI", "Grand Theft Auto 6", "GTA"},
+	"extra-japon":     {"Japón", "Japan", "JAPON"},
+	"extra-espana":    {"España", "Espana", "Spain"},
+	"extra-toxic":     {"Tóxico", "Toxico", "Toxicity"},
+}
+
+// normalizeThemeLookup folds case, accents, spaces and punctuation so typed
+// theme names match regardless of capitalization or spelling variants.
+func normalizeThemeLookup(name string) string {
+	var b strings.Builder
+	for _, r := range strings.ToLower(strings.TrimSpace(name)) {
+		switch r {
+		case 'á', 'à', 'ä', 'â', 'ã':
+			r = 'a'
+		case 'é', 'è', 'ë', 'ê':
+			r = 'e'
+		case 'í', 'ì', 'ï', 'î':
+			r = 'i'
+		case 'ó', 'ò', 'ö', 'ô', 'õ':
+			r = 'o'
+		case 'ú', 'ù', 'ü', 'û':
+			r = 'u'
+		case 'ñ':
+			r = 'n'
+		case 'ç':
+			r = 'c'
+		}
+		if unicode.IsLetter(r) || unicode.IsDigit(r) {
+			b.WriteRune(r)
+		}
+	}
+	return b.String()
+}
+
+// extraThemeNameKeys returns every normalized label and alias that redeems ex.
+func extraThemeNameKeys(ex extraTheme) []string {
+	raw := []string{
+		ex.ID,
+		strings.TrimPrefix(ex.ID, "extra-"),
+		ex.NameKey,
+		strings.TrimPrefix(ex.NameKey, "extra."),
+	}
+	if pair, ok := catalog[ex.NameKey]; ok {
+		raw = append(raw, pair[0], pair[1])
+	}
+	raw = append(raw, extraThemeAliases[ex.ID]...)
+	keys := make([]string, 0, len(raw))
+	for _, name := range raw {
+		if key := normalizeThemeLookup(name); key != "" {
+			keys = append(keys, key)
+		}
+	}
+	return keys
+}
+
+// findExtraThemeByName returns the special theme matching a typed name.
+func findExtraThemeByName(name string) (extraTheme, bool) {
+	key := normalizeThemeLookup(name)
+	if key == "" {
+		return extraTheme{}, false
+	}
+	for _, ex := range extraThemes {
+		if slices.Contains(extraThemeNameKeys(ex), key) {
+			return ex, true
+		}
+	}
+	return extraTheme{}, false
+}
+
+// addUnlockedTheme appends an extra theme id to the unlocked list once.
+func addUnlockedTheme(list []string, id string) ([]string, bool) {
+	if !isExtraThemeID(id) || slices.Contains(list, id) {
+		return list, false
+	}
+	return append(list, id), true
+}
+
+// sanitizeUnlockedThemes keeps valid unique extra theme ids in stored order.
+func sanitizeUnlockedThemes(in []string) []string {
+	var out []string
+	for _, id := range in {
+		out, _ = addUnlockedTheme(out, id)
+	}
+	return out
 }

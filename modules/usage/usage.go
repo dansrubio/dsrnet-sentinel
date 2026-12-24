@@ -133,26 +133,20 @@ func RangeQuery(ctx context.Context, reader *store.Reader, period Period, iface 
 	return compute(ctx, reader, period, iface, from, to, time.Now().UTC())
 }
 
-// ProjectMonth extrapolates the usage of the month of now to its end: what was
-// spent from the start of the month until now, divided by the days elapsed and
-// multiplied by the days in the month. With nothing elapsed (now is exactly the
-// start of the month) the projection is zero.
-func ProjectMonth(ctx context.Context, reader *store.Reader, iface string, now time.Time) (Projection, error) {
+// ProjectTotals extrapolates already accumulated month-to-date totals to the
+// end of the month of now. It lets callers that already queried the month
+// reuse those totals instead of scanning the store again.
+func ProjectTotals(spentRx, spentTx uint64, now time.Time) Projection {
 	now = now.UTC()
 	start := domain.MonthStart(now)
 	end := start.AddDate(0, 1, 0)
-
-	res, err := compute(ctx, reader, PeriodMonth, iface, start, now, now)
-	if err != nil {
-		return Projection{}, err
-	}
 	p := Projection{
 		Period:      PeriodMonth,
 		AsOf:        now,
 		MonthStart:  start,
 		MonthEnd:    end,
-		SpentRx:     res.TotalRx,
-		SpentTx:     res.TotalTx,
+		SpentRx:     spentRx,
+		SpentTx:     spentTx,
 		DaysElapsed: now.Sub(start).Hours() / 24,
 		DaysInMonth: end.Sub(start).Hours() / 24,
 	}
@@ -160,7 +154,22 @@ func ProjectMonth(ctx context.Context, reader *store.Reader, iface string, now t
 		p.ProjRx = project(p.SpentRx, p.DaysElapsed, p.DaysInMonth)
 		p.ProjTx = project(p.SpentTx, p.DaysElapsed, p.DaysInMonth)
 	}
-	return p, nil
+	return p
+}
+
+// ProjectMonth extrapolates the usage of the month of now to its end: what was
+// spent from the start of the month until now, divided by the days elapsed and
+// multiplied by the days in the month. With nothing elapsed (now is exactly the
+// start of the month) the projection is zero.
+func ProjectMonth(ctx context.Context, reader *store.Reader, iface string, now time.Time) (Projection, error) {
+	now = now.UTC()
+	start := domain.MonthStart(now)
+
+	res, err := compute(ctx, reader, PeriodMonth, iface, start, now, now)
+	if err != nil {
+		return Projection{}, err
+	}
+	return ProjectTotals(res.TotalRx, res.TotalTx, now), nil
 }
 
 // project returns spent / elapsed * total, rounded. elapsed must be positive.

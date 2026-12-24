@@ -3,6 +3,8 @@
 // Used by settings.go and window.go; depends only on the standard library.
 package main
 
+import "time"
+
 // avatarUnlockClicks is how many taps on the developer photo unlock extras.
 const avatarUnlockClicks = 10
 
@@ -20,6 +22,22 @@ func (s *easterEggState) Click() (clicks int, triggered bool) {
 		return avatarUnlockClicks, true
 	}
 	return s.Clicks, false
+}
+
+// avatarSpinDuration is how long the About portrait takes for one full turn.
+const avatarSpinDuration = 900 * time.Millisecond
+
+// avatarSpinStep returns the angle and whether the spin has finished for the
+// given elapsed time since the portrait started turning.
+func avatarSpinStep(elapsed time.Duration) (angle float64, done bool) {
+	if elapsed <= 0 {
+		return 0, false
+	}
+	progress := elapsed.Seconds() / avatarSpinDuration.Seconds()
+	if progress >= 1 {
+		return 0, true
+	}
+	return spinAngle(progress), false
 }
 
 // spinAngle returns the rotation in degrees for progress 0..1, easing in and

@@ -8,6 +8,8 @@ import (
 	"os"
 	"runtime"
 	"runtime/debug"
+	"slices"
+	"strings"
 	"time"
 
 	"github.com/dansrubio/dsrnet-sentinel/modules/app/gtkui"
@@ -79,22 +81,29 @@ func palettePicker(lang lang, dark bool, selected int,
 	return box, dots, mark
 }
 
-// extraPicker lists the unlockable pop-culture themes with their accent dot.
+// extraPicker lists the unlocked special themes with their accent dot.
 // mark receives the selected theme id, or "" to clear every selection.
-func extraPicker(lang lang, selected string,
+func extraPicker(lang lang, unlocked []string, selected string,
 	onSelect func(string)) (*gtkui.FlowBox, func(string)) {
 	box := gtkui.NewFlowBox()
-	buttons := make([]*gtkui.Button, len(extraThemes))
+	shown := make([]extraTheme, 0, len(unlocked))
+	for _, ex := range extraThemes {
+		if slices.Contains(unlocked, ex.ID) {
+			shown = append(shown, ex)
+		}
+	}
+	buttons := make([]*gtkui.Button, len(shown))
 	mark := func(id string) {
 		for j, b := range buttons {
-			if extraThemes[j].ID == id && id != "" {
+			if shown[j].ID == id && id != "" {
 				b.AddCSSClass("selected")
 			} else {
 				b.RemoveCSSClass("selected")
 			}
 		}
 	}
-	for i, ex := range extraThemes {
+	for i := range shown {
+		ex := shown[i]
 		row := gtkui.NewBox(false, 8)
 		row.Append(gtkui.NewColorDot(ex.Colors["accent"], 16))
 		row.Append(newLabel(lang.t(ex.NameKey), ""))
@@ -130,6 +139,16 @@ func paletteIndex(palette string) int {
 		}
 	}
 	return 0
+}
+
+// applyAppearanceProfile copies a profile into the active preferences and
+// applies the resulting theme and interface options.
+func (a *app) applyAppearanceProfile(p appearanceProfile) {
+	a.prefs.Theme = normalizeThemeID(p.Theme)
+	a.prefs.Compact = p.Compact
+	a.prefs.ReduceMotion = p.ReduceMotion
+	a.prefs.ChartFill = p.ChartFill
+	a.applyTheme()
 }
 
 // savePrefs persists the preferences, telling the user when that fails.
@@ -223,19 +242,73 @@ func (a *app) buildSettings() *gtkui.Box {
 	extras.AddCSSClass("card")
 	extras.Append(newLabel(a.tr("settings.extras"), "card-title"))
 	extras.Append(newWrapLabel(a.tr("settings.extrasHint"), "dim"))
-	extraBox, me := extraPicker(a.prefs.Language, selectedExtra, func(id string) {
-		if markBase != nil {
-			markBase(-1)
+	extrasSlot := gtkui.NewBox(true, 0)
+	extras.Append(extrasSlot)
+	extrasEmpty := newWrapLabel(a.tr("settings.extrasEmpty"), "dim")
+	extras.Append(extrasEmpty)
+	var renderExtras func()
+	renderExtras = func() {
+		for _, child := range extrasSlot.Children() {
+			extrasSlot.Remove(child)
 		}
-		if markPalette != nil {
-			markPalette(-1)
+		selected := ""
+		if a.theme.Extra {
+			selected = a.theme.ID
 		}
-		a.setTheme(id)
-	})
-	markExtra = me
-	extras.Append(extraBox)
+		extraBox, me := extraPicker(a.prefs.Language, a.prefs.UnlockedThemes, selected, func(id string) {
+			if markBase != nil {
+				markBase(-1)
+			}
+			if markPalette != nil {
+				markPalette(-1)
+			}
+			a.setTheme(id)
+		})
+		markExtra = me
+		extrasSlot.Append(extraBox)
+		extrasEmpty.SetVisible(len(a.prefs.UnlockedThemes) == 0)
+	}
+	renderExtras()
 	extras.SetVisible(a.prefs.ExtrasUnlocked)
 	a.extrasCard = extras
+
+	redeem := titledCard(a.tr("settings.redeemTitle"))
+	redeem.Append(newWrapLabel(a.tr("settings.redeemHint"), "dim"))
+	redeemRow := gtkui.NewBox(false, 8)
+	redeemEntry := gtkui.NewEntry("")
+	redeemEntry.SetPlaceholder(a.tr("settings.redeemPlaceholder"))
+	redeemEntry.SetHExpand(true)
+	redeemBtn := gtkui.NewButtonWithLabel(a.tr("settings.redeemButton"))
+	redeemStatus := newWrapLabel("", "dim")
+	redeemBtn.ConnectClicked(func() {
+		name := strings.TrimSpace(redeemEntry.GetText())
+		if name == "" {
+			redeemStatus.SetText(a.tr("settings.redeemEmpty"))
+			return
+		}
+		ex, ok := findExtraThemeByName(name)
+		if !ok {
+			redeemStatus.SetText(a.tr("settings.redeemUnknown"))
+			return
+		}
+		list, added := addUnlockedTheme(a.prefs.UnlockedThemes, ex.ID)
+		if !added {
+			redeemStatus.SetText(a.tr("settings.redeemAlready", a.tr(ex.NameKey)))
+			return
+		}
+		a.prefs.UnlockedThemes = list
+		a.prefs.ExtrasUnlocked = true
+		a.savePrefs()
+		renderExtras()
+		redeemEntry.SetText("")
+		redeemStatus.SetText(a.tr("settings.redeemUnlocked", a.tr(ex.NameKey)))
+	})
+	redeemRow.Append(redeemEntry)
+	redeemRow.Append(redeemBtn)
+	redeem.Append(redeemRow)
+	redeem.Append(redeemStatus)
+	redeem.SetVisible(a.prefs.ExtrasUnlocked)
+	a.redeemCard = redeem
 
 	options := titledCard(a.tr("settings.options"))
 	compact := gtkui.NewCheckButtonWithLabel(a.tr("settings.compact"))
@@ -262,6 +335,155 @@ func (a *app) buildSettings() *gtkui.Box {
 		a.savePrefs()
 	})
 	options.Append(fill)
+
+	syncAppearance := func() {
+		base := a.theme.Base
+		if a.theme.Extra || base == "" || base == "extra" {
+			base = defaultThemeBase
+		}
+		pal := a.theme.Palette
+		if _, ok := palettes[pal]; !ok {
+			pal = defaultThemePalette
+		}
+		if a.theme.Extra {
+			markBase(-1)
+			markPalette(-1)
+			markExtra(a.theme.ID)
+		} else {
+			markBase(themeBaseIndex(base))
+			markPalette(paletteIndex(pal))
+			markExtra("")
+			updateDots(base)
+		}
+		compact.SetActive(a.prefs.Compact)
+		motion.SetActive(a.prefs.ReduceMotion)
+		fill.SetActive(a.prefs.ChartFill)
+	}
+
+	profiles := titledCard(a.tr("settings.profiles"))
+	profiles.Append(newWrapLabel(a.tr("settings.profilesHint"), "dim"))
+	profilesBox := gtkui.NewFlowBox()
+	profiles.Append(profilesBox)
+	profileStatus := newWrapLabel("", "dim")
+	profileEntry := gtkui.NewEntry("")
+	profileEntry.SetPlaceholder(a.tr("settings.profilePlaceholder"))
+	profileEntry.SetHExpand(true)
+	profileRow := gtkui.NewBox(false, 8)
+	profileRow.Append(profileEntry)
+	profileSave := gtkui.NewButtonWithLabel(a.tr("settings.profileSave"))
+	profileRow.Append(profileSave)
+	profiles.Append(profileRow)
+	profiles.Append(profileStatus)
+	var renderProfiles func()
+	renderProfiles = func() {
+		profilesBox.Clear()
+		for i := range builtinProfilePresets {
+			p := builtinProfile(a.prefs.Language, i)
+			btn := gtkui.NewButtonWithLabel(p.Name)
+			btn.AddCSSClass("theme-choice")
+			btn.SetTooltipText(a.tr("settings.profileApplyTip", p.Name))
+			btn.ConnectClicked(func() {
+				a.applyAppearanceProfile(p)
+				syncAppearance()
+				a.savePrefs()
+				profileStatus.SetText(a.tr("settings.profileApplied", p.Name))
+			})
+			profilesBox.Append(btn)
+		}
+		for _, custom := range a.prefs.Profiles {
+			p := custom
+			row := gtkui.NewBox(false, 4)
+			row.AddCSSClass("profile-item")
+			btn := gtkui.NewButtonWithLabel(p.Name)
+			btn.AddCSSClass("theme-choice")
+			btn.SetTooltipText(a.tr("settings.profileApplyTip", p.Name))
+			btn.ConnectClicked(func() {
+				a.applyAppearanceProfile(p)
+				syncAppearance()
+				a.savePrefs()
+				profileStatus.SetText(a.tr("settings.profileApplied", p.Name))
+			})
+			row.Append(btn)
+			del := gtkui.NewButtonWithLabel("×")
+			del.AddCSSClass("profile-delete")
+			del.SetTooltipText(a.tr("settings.profileDelete", p.Name))
+			del.SetAccessibleLabel(a.tr("settings.profileDelete", p.Name))
+			del.ConnectClicked(func() {
+				a.prefs.Profiles = removeAppearanceProfile(a.prefs.Profiles, p.Name)
+				renderProfiles()
+				profileStatus.SetText(a.tr("settings.profileDeleted", p.Name))
+				a.savePrefs()
+			})
+			row.Append(del)
+			profilesBox.Append(row)
+		}
+	}
+	profileSave.ConnectClicked(func() {
+		name := normalizeProfileName(profileEntry.GetText())
+		if name == "" {
+			profileStatus.SetText(a.tr("settings.profileNeedName"))
+			return
+		}
+		p := appearanceProfile{
+			Name: name, Theme: a.prefs.Theme, Compact: a.prefs.Compact,
+			ReduceMotion: a.prefs.ReduceMotion, ChartFill: a.prefs.ChartFill,
+		}
+		a.prefs.Profiles = upsertAppearanceProfile(a.prefs.Profiles, p)
+		profileEntry.SetText("")
+		renderProfiles()
+		profileStatus.SetText(a.tr("settings.profileSaved", name))
+		a.savePrefs()
+	})
+	renderProfiles()
+
+	thresholds := titledCard(a.tr("settings.thresholds"))
+	thresholds.Append(newWrapLabel(a.tr("settings.thresholdsHint"), "dim"))
+	thresholdStatus := newWrapLabel("", "bad")
+	thresholdStatus.SetVisible(false)
+	addThresholdRow := func(label, value string, apply func(entry *gtkui.Entry) bool) *gtkui.Entry {
+		row := gtkui.NewBox(false, 12)
+		text := newLabel(label, "")
+		text.SetHExpand(true)
+		row.Append(text)
+		entry := gtkui.NewEntry(value)
+		entry.SetPlaceholder("0")
+		entry.SetSizeRequest(120, -1)
+		entry.ConnectChanged(func() {
+			if apply(entry) {
+				thresholdStatus.SetVisible(false)
+			} else {
+				thresholdStatus.SetText(a.tr("settings.thresholdInvalid"))
+				thresholdStatus.SetVisible(true)
+			}
+		})
+		row.Append(entry)
+		thresholds.Append(row)
+		return entry
+	}
+	var trafficEntry, latencyEntry *gtkui.Entry
+	trafficEntry = addThresholdRow(a.tr("settings.thresholdTraffic"),
+		formatThresholdInput(a.prefs.TrafficThresholdMib), func(entry *gtkui.Entry) bool {
+			v, ok := parseThresholdInput(entry.GetText(), maxTrafficThreshold)
+			if !ok {
+				return false
+			}
+			a.prefs.TrafficThresholdMib = v
+			a.applyChartThresholds()
+			a.savePrefs()
+			return true
+		})
+	latencyEntry = addThresholdRow(a.tr("settings.thresholdLatency"),
+		formatThresholdInput(a.prefs.LatencyThresholdMS), func(entry *gtkui.Entry) bool {
+			v, ok := parseThresholdInput(entry.GetText(), maxLatencyThreshold)
+			if !ok {
+				return false
+			}
+			a.prefs.LatencyThresholdMS = v
+			a.applyChartThresholds()
+			a.savePrefs()
+			return true
+		})
+	thresholds.Append(thresholdStatus)
 
 	refresh := titledCard(a.tr("settings.refresh"))
 	auto := gtkui.NewCheckButtonWithLabel(a.tr("settings.auto"))
@@ -321,27 +543,32 @@ func (a *app) buildSettings() *gtkui.Box {
 	reset.SetHAlignStart()
 	reset.ConnectClicked(func() {
 		unlocked := a.prefs.ExtrasUnlocked
+		unlockedThemes := slices.Clone(a.prefs.UnlockedThemes)
 		def := defaultPrefs(a.prefs.Language)
 		a.prefs = def
 		a.prefs.ExtrasUnlocked = unlocked
+		a.prefs.UnlockedThemes = unlockedThemes
 		markInterval(0)
-		markBase(themeBaseIndex(defaultThemeBase))
-		markPalette(0)
-		markExtra("")
-		updateDots(defaultThemeBase)
 		auto.SetActive(def.AutoRefresh)
 		startPaused.SetActive(def.StartPaused)
-		compact.SetActive(def.Compact)
-		motion.SetActive(def.ReduceMotion)
-		fill.SetActive(def.ChartFill)
+		trafficEntry.SetText("0")
+		latencyEntry.SetText("0")
+		thresholdStatus.SetVisible(false)
 		a.paused = false
 		a.updatePauseButton()
 		a.setTheme(def.Theme)
+		syncAppearance()
+		profileEntry.SetText("")
+		profileStatus.SetText("")
+		renderProfiles()
 		a.savePrefs()
 	})
 	box.Append(theme)
 	box.Append(extras)
+	box.Append(redeem)
+	box.Append(profiles)
 	box.Append(options)
+	box.Append(thresholds)
 	box.Append(refresh)
 	box.Append(language)
 	box.Append(source)
@@ -364,37 +591,51 @@ func infoLine(box *gtkui.Box, label, value string) {
 	box.Append(row)
 }
 
-// socialButton builds a compact web link with an icon and a short visible name.
-func socialButton(uri, icon, label string) *gtkui.LinkButton {
+// socialButton builds a compact web link with a centred icon and a short
+// visible name. The description is shown as tooltip and accessible label.
+func socialButton(uri, icon, label, description string) *gtkui.LinkButton {
 	content := gtkui.NewBox(false, 8)
-	content.Append(gtkui.NewImageFromIconName(icon))
-	content.Append(newLabel(label, "social-name"))
+	content.SetVAlignCenter()
+	img := gtkui.NewImageFromIconName(icon)
+	img.SetVAlignCenter()
+	content.Append(img)
+	text := newLabel(label, "social-name")
+	text.SetVAlignCenter()
+	content.Append(text)
 	link := gtkui.NewLinkButtonWithChild(uri, content)
 	link.AddCSSClass("social-link")
 	link.AddCSSClass("social-repo")
 	link.SetHAlignStart()
-	link.SetTooltipText(uri)
+	link.SetTooltipText(description)
+	link.SetAccessibleLabel(description)
 	return link
 }
 
-// socialCard builds a homogeneous link card with an icon, network name and
-// handle so every social profile has the same height and readable layout.
-func socialCard(uri, icon, name, handle string) *gtkui.LinkButton {
+// socialCard builds a homogeneous link card with a centred icon, network name
+// and handle so every social profile has the same height and readable layout.
+func socialCard(uri, icon, name, handle, description string) *gtkui.LinkButton {
 	content := gtkui.NewBox(true, 4)
-	content.SetHExpand(true)
+	content.SetHAlignCenter()
+	content.SetVAlignCenter()
 	top := gtkui.NewBox(false, 8)
-	top.SetHExpand(true)
-	top.Append(gtkui.NewImageFromIconName(icon))
+	top.SetHAlignCenter()
+	top.SetVAlignCenter()
+	img := gtkui.NewImageFromIconName(icon)
+	img.SetVAlignCenter()
+	top.Append(img)
 	title := newLabel(name, "social-name")
-	title.SetHExpand(true)
+	title.SetVAlignCenter()
 	top.Append(title)
 	content.Append(top)
-	content.Append(newLabel(handle, "social-handle"))
+	handleLabel := newLabel(handle, "social-handle")
+	handleLabel.SetXAlign(0.5)
+	content.Append(handleLabel)
 	link := gtkui.NewLinkButtonWithChild(uri, content)
 	link.AddCSSClass("social-link")
 	link.AddCSSClass("social-card")
 	link.SetHExpand(true)
-	link.SetTooltipText(uri)
+	link.SetTooltipText(description)
+	link.SetAccessibleLabel(description)
 	return link
 }
 
@@ -406,7 +647,7 @@ func (a *app) fillAvatar() {
 }
 
 // clickAvatar counts taps on the developer photo. On the tenth tap it unlocks
-// the extra themes and spins the portrait one full turn.
+// the extra themes, keeps the portrait visible and spins it one full turn.
 func (a *app) clickAvatar() {
 	_, triggered := a.avatarEgg.Click()
 	if !triggered {
@@ -419,34 +660,50 @@ func (a *app) clickAvatar() {
 	if a.extrasCard != nil {
 		a.extrasCard.SetVisible(a.prefs.ExtrasUnlocked)
 	}
+	if a.redeemCard != nil {
+		a.redeemCard.SetVisible(a.prefs.ExtrasUnlocked)
+	}
 	if a.aboutUnlock != nil {
 		a.aboutUnlock.SetText(a.tr("about.extrasUnlocked"))
 		a.aboutUnlock.SetVisible(true)
 	}
-	if a.avatarView == nil || a.prefs.ReduceMotion || a.avatarAnimating {
-		if a.avatarView != nil && a.prefs.ReduceMotion {
-			a.avatarView.SetAngle(0)
+	if a.avatarBtn != nil {
+		a.avatarBtn.SetVisible(true)
+		a.avatarBtn.SetSensitive(true)
+	}
+	view := a.avatarView
+	if view != nil {
+		view.SetVisible(true)
+		view.SetSensitive(true)
+		a.fillAvatar()
+	}
+	if view == nil || a.prefs.ReduceMotion {
+		if view != nil {
+			view.SetAngle(0)
 		}
 		return
 	}
-	view := a.avatarView
+	if a.avatarAnimating {
+		return
+	}
+	view.SetAngle(0)
+	a.avatarAnimSeq++
+	seq := a.avatarAnimSeq
 	a.avatarAnimating = true
 	a.avatarAnimStart = time.Now()
 	gtkui.FrameAdd(func() bool {
-		if a.closed || a.avatarView != view {
-			a.avatarAnimating = false
-			if view != nil {
-				view.SetAngle(0)
-			}
+		// A page rebuild or a newer spin retires this callback without touching
+		// a widget that may already have been destroyed.
+		if a.closed || a.avatarAnimSeq != seq || a.avatarView != view {
 			return false
 		}
-		progress := time.Since(a.avatarAnimStart).Seconds() / 0.9
-		if progress >= 1 {
+		angle, done := avatarSpinStep(time.Since(a.avatarAnimStart))
+		if done {
 			view.SetAngle(0)
 			a.avatarAnimating = false
 			return false
 		}
-		view.SetAngle(spinAngle(progress))
+		view.SetAngle(angle)
 		return true
 	})
 }
@@ -489,7 +746,7 @@ func (a *app) buildAbout() *gtkui.Box {
 	infoLine(project, a.tr("about.platform"), "Linux")
 	infoLine(project, a.tr("about.tech"), "Go, GTK 4, SQLite")
 	project.Append(socialButton("https://github.com/dansrubio/dsrnet-sentinel",
-		"web-browser-symbolic", a.tr("about.repo")))
+		"web-browser-symbolic", a.tr("about.repo"), a.tr("about.openRepo")))
 	box.Append(project)
 
 	developer := titledCard(a.tr("about.developer"))
@@ -515,11 +772,11 @@ func (a *app) buildAbout() *gtkui.Box {
 	socialRow.SetHomogeneous(true)
 	socialRow.AddCSSClass("social-row")
 	socialRow.Append(socialCard("https://github.com/dansrubio", "web-browser-symbolic",
-		a.tr("about.github"), "@dansrubio"))
+		a.tr("about.github"), "@dansrubio", a.tr("about.openGithub")))
 	socialRow.Append(socialCard("https://t.me/dansrubio", "mail-send-symbolic",
-		a.tr("about.telegram"), "@dansrubio"))
+		a.tr("about.telegram"), "@dansrubio", a.tr("about.openTelegram")))
 	socialRow.Append(socialCard("https://www.instagram.com/dansrubio/", "camera-photo-symbolic",
-		a.tr("about.instagram"), "@dansrubio"))
+		a.tr("about.instagram"), "@dansrubio", a.tr("about.openInstagram")))
 	devInfo.Append(socialRow)
 	a.aboutUnlock = newLabel(a.tr("about.extrasUnlocked"), "unlock-badge")
 	a.aboutUnlock.SetHAlignStart()

@@ -23,15 +23,19 @@ const defaultRefreshSecs = 1
 var refreshChoices = []int{1, 2, 5, 10, 30}
 
 type prefs struct {
-	Language       lang   `json:"language"`
-	Theme          string `json:"theme"`
-	RefreshSecs    int    `json:"refresh_seconds"`
-	AutoRefresh    bool   `json:"auto_refresh"`
-	Compact        bool   `json:"compact"`
-	ReduceMotion   bool   `json:"reduce_motion"`
-	StartPaused    bool   `json:"start_paused"`
-	ChartFill      bool   `json:"chart_fill"`
-	ExtrasUnlocked bool   `json:"extras_unlocked"`
+	Language            lang                `json:"language"`
+	Theme               string              `json:"theme"`
+	RefreshSecs         int                 `json:"refresh_seconds"`
+	AutoRefresh         bool                `json:"auto_refresh"`
+	Compact             bool                `json:"compact"`
+	ReduceMotion        bool                `json:"reduce_motion"`
+	StartPaused         bool                `json:"start_paused"`
+	ChartFill           bool                `json:"chart_fill"`
+	ExtrasUnlocked      bool                `json:"extras_unlocked"`
+	UnlockedThemes      []string            `json:"unlocked_themes,omitempty"`
+	TrafficThresholdMib float64             `json:"traffic_threshold_mib"`
+	LatencyThresholdMS  float64             `json:"latency_threshold_ms"`
+	Profiles            []appearanceProfile `json:"appearance_profiles,omitempty"`
 }
 
 func defaultPrefs(l lang) prefs {
@@ -61,12 +65,20 @@ func loadPrefs(path string, fallback lang) (prefs, error) {
 		p.Language = def.Language
 	}
 	p.Theme = normalizeThemeID(p.Theme)
+	p.UnlockedThemes = sanitizeUnlockedThemes(p.UnlockedThemes)
 	if isExtraThemeID(p.Theme) {
+		p.ExtrasUnlocked = true
+		p.UnlockedThemes, _ = addUnlockedTheme(p.UnlockedThemes, p.Theme)
+	}
+	if len(p.UnlockedThemes) > 0 {
 		p.ExtrasUnlocked = true
 	}
 	if !slices.Contains(refreshChoices, p.RefreshSecs) {
 		p.RefreshSecs = def.RefreshSecs
 	}
+	p.TrafficThresholdMib = sanitizeThreshold(p.TrafficThresholdMib, maxTrafficThreshold)
+	p.LatencyThresholdMS = sanitizeThreshold(p.LatencyThresholdMS, maxLatencyThreshold)
+	p.Profiles = sanitizeAppearanceProfiles(p.Profiles)
 	return p, nil
 }
 

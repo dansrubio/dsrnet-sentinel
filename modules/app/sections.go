@@ -5,6 +5,7 @@ package main
 
 import (
 	"fmt"
+	"math"
 	"net"
 	"strings"
 	"time"
@@ -107,14 +108,153 @@ func newValueRow(kind string) valueRow {
 	return valueRow{label: label, value: value}
 }
 
-// newChart creates a chart wired to the current light or dark palette.
-func (a *app) newChart(height int) *gtkui.Chart {
+// chartHeadroom scales the vertical axis above the observed peak so spline
+// overshoot, hover rings and the highest grid line remain inside the box.
+const chartHeadroom = 1.2
+
+// chartAxisMax returns the axis ceiling that leaves headroom above peak.
+// Missing, non-finite or non-positive peaks fall back to 1.
+func chartAxisMax(peak float64) float64 {
+	if math.IsNaN(peak) || math.IsInf(peak, 0) || peak <= 0 {
+		return 1
+	}
+	ceiling := peak * chartHeadroom
+	if math.IsInf(ceiling, 0) {
+		return peak
+	}
+	return ceiling
+}
+
+// newChart creates a chart wired to the current light or dark palette and
+// registers its kind so configured thresholds can be applied and refreshed.
+func (a *app) newChart(kind string, height int) *gtkui.Chart {
 	chart := gtkui.NewChart(height, a.prefs.ChartFill)
 	first, second, grid := chartPalette(a.theme)
 	chart.SetColors(first, second, grid)
 	chart.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
+	if a.chartKinds == nil {
+		a.chartKinds = make(map[*gtkui.Chart]string)
+	}
+	a.chartKinds[chart] = kind
 	a.charts = append(a.charts, chart)
+	a.updateChartThreshold(chart)
 	return chart
+}
+
+// trafficThresholdBytes returns the configured traffic threshold in bytes per
+// second, or 0 when disabled.
+func (a *app) trafficThresholdBytes() float64 {
+	if a.prefs.TrafficThresholdMib <= 0 {
+		return 0
+	}
+	return a.prefs.TrafficThresholdMib * 1024 * 1024
+}
+
+// updateChartThreshold applies the reference line of the chart's kind.
+func (a *app) updateChartThreshold(chart *gtkui.Chart) {
+	if chart == nil {
+		return
+	}
+	switch a.chartKinds[chart] {
+	case "traffic":
+		if v := a.trafficThresholdBytes(); v > 0 {
+			chart.SetThreshold(v, a.tr("chart.thresholdTraffic", dashboard.FormatRate(v)),
+				a.theme.Colors["warn"])
+		} else {
+			chart.SetThreshold(0, "", "")
+		}
+	case "latency":
+		if v := a.prefs.LatencyThresholdMS; v > 0 {
+			label := a.tr("chart.thresholdLatency",
+				a.prefs.Language.decimal(v)+" ms")
+			chart.SetThreshold(v, label, a.theme.Colors["warn"])
+		} else {
+			chart.SetThreshold(0, "", "")
+		}
+	default:
+		chart.SetThreshold(0, "", "")
+	}
+}
+
+// applyChartThresholds refreshes the reference line of every live chart.
+func (a *app) applyChartThresholds() {
+	for _, c := range a.charts {
+		a.updateChartThreshold(c)
+	}
+}
+
+// chartExportW groups the controls and status line of chart export actions.
+type chartExportW struct {
+	png, copy *gtkui.Button
+	status    *gtkui.Label
+}
+
+// chartExportControls builds the PNG/clipboard export row of a chart card.
+func (a *app) chartExportControls(kind string, chart *gtkui.Chart) (*gtkui.Box, chartExportW) {
+	box := gtkui.NewBox(false, 8)
+	status := newWrapLabel("", "dim")
+	status.SetHExpand(true)
+	png := gtkui.NewButtonWithLabel(a.tr("chart.exportPNG"))
+	png.AddCSSClass("chart-export")
+	png.SetTooltipText(a.tr("chart.exportPNGTip", defaultChartExportDir(a.dataDir)))
+	png.ConnectClicked(func() { a.exportChartPNG(chart, kind, status) })
+	copyBtn := gtkui.NewButtonWithLabel(a.tr("chart.copyPNG"))
+	copyBtn.AddCSSClass("chart-export")
+	copyBtn.SetTooltipText(a.tr("chart.copyPNGTip"))
+	copyBtn.ConnectClicked(func() { a.copyChartPNG(chart, kind, status) })
+	box.Append(png)
+	box.Append(copyBtn)
+	box.Append(status)
+	return box, chartExportW{png: png, copy: copyBtn, status: status}
+}
+
+// setChartStatus updates the outcome line of a chart export action.
+func setChartStatus(status *gtkui.Label, text string, isErr bool) {
+	if status == nil {
+		return
+	}
+	status.SetText(text)
+	status.RemoveCSSClass("bad")
+	status.RemoveCSSClass("dim")
+	if isErr {
+		status.AddCSSClass("bad")
+	} else {
+		status.AddCSSClass("dim")
+	}
+}
+
+// exportChartPNG saves a chart image into the default export folder.
+func (a *app) exportChartPNG(chart *gtkui.Chart, kind string, status *gtkui.Label) {
+	if chart == nil || !chart.HasData() {
+		setChartStatus(status, a.tr("chart.exportNoData"), true)
+		return
+	}
+	width, height := chartExportSize(kind)
+	data, err := chart.ExportPNG(width, height)
+	if err != nil {
+		setChartStatus(status, a.tr("chart.exportError", err.Error()), true)
+		return
+	}
+	path, err := saveChartPNG(defaultChartExportDir(a.dataDir), kind, data, time.Now())
+	if err != nil {
+		setChartStatus(status, a.tr("chart.exportError", err.Error()), true)
+		return
+	}
+	setChartStatus(status, a.tr("chart.exported", path), false)
+}
+
+// copyChartPNG copies a chart image to the display clipboard.
+func (a *app) copyChartPNG(chart *gtkui.Chart, kind string, status *gtkui.Label) {
+	if chart == nil || !chart.HasData() {
+		setChartStatus(status, a.tr("chart.exportNoData"), true)
+		return
+	}
+	width, height := chartExportSize(kind)
+	if err := chart.CopyPNG(width, height); err != nil {
+		setChartStatus(status, a.tr("chart.copyError", err.Error()), true)
+		return
+	}
+	setChartStatus(status, a.tr("chart.copied"), false)
 }
 
 func (r valueRow) box() *gtkui.Box {
@@ -176,7 +316,7 @@ func (a *app) addTrafficChart(box *gtkui.Box, titleKey, subKey string) trafficCh
 	right := gtkui.NewBox(true, 6)
 	right.SetHExpand(true)
 	right.SetVExpand(true)
-	chart := a.newChart(220)
+	chart := a.newChart("traffic", 220)
 	chart.SetValueFormat(dashboard.FormatRate,
 		"↓ "+a.tr("chart.legendRx"), "↑ "+a.tr("chart.legendTx"))
 	chart.SetVisible(false)
@@ -185,6 +325,8 @@ func (a *app) addTrafficChart(box *gtkui.Box, titleKey, subKey string) trafficCh
 	right.Append(empty)
 	meta := newWrapLabel("", "dim")
 	right.Append(meta)
+	exportRow, _ := a.chartExportControls("traffic", chart)
+	right.Append(exportRow)
 
 	body.Append(left)
 	body.Append(right)
@@ -227,7 +369,7 @@ func (a *app) updateTrafficChart(c trafficChartW, history []dashboard.TrafficPoi
 		}
 	}
 	c.chart.SetLabels(labels)
-	c.chart.SetSeries(rx, tx, max)
+	c.chart.SetSeries(rx, tx, chartAxisMax(max))
 	c.chart.SetVisible(true)
 	c.empty.SetVisible(false)
 	last := history[len(history)-1]
@@ -264,7 +406,7 @@ func (a *app) addLatencyChart(box *gtkui.Box) latencyChartW {
 	right := gtkui.NewBox(true, 6)
 	right.SetHExpand(true)
 	right.SetVExpand(true)
-	chart := a.newChart(180)
+	chart := a.newChart("latency", 180)
 	l := a.prefs.Language
 	chart.SetValueFormat(func(v float64) string { return l.decimal(v) + " ms" },
 		a.tr("chart.legendLatency"), "")
@@ -274,6 +416,8 @@ func (a *app) addLatencyChart(box *gtkui.Box) latencyChartW {
 	right.Append(empty)
 	meta := newWrapLabel("", "dim")
 	right.Append(meta)
+	exportRow, _ := a.chartExportControls("latency", chart)
+	right.Append(exportRow)
 
 	body.Append(left)
 	body.Append(right)
@@ -305,7 +449,7 @@ func (a *app) updateLatencyChart(c latencyChartW, history []dashboard.LatencyPoi
 		}
 	}
 	c.chart.SetLabels(labels)
-	c.chart.SetSeries(values, nil, max)
+	c.chart.SetSeries(values, nil, chartAxisMax(max))
 	c.chart.SetVisible(true)
 	c.empty.SetVisible(false)
 	l := a.prefs.Language

@@ -17,19 +17,26 @@ sino el motor.
 
 ## Estado
 
-**Fases 0–10 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
+**Fases 0–11 completadas (motor, GUI nativa, análisis de tráfico, diagnóstico,
 Wi-Fi, seguridad, estadísticas, optimización y estabilidad, interactividad y
 experiencia de usuario, temas y personalización, temas ilustrados y pulido de
-Acerca de).** El demonio, el CLI y la aplicación de escritorio funcionan con
-datos reales. La fase 9 añadió cinco bases ordenadas por luminosidad con modo
-automático del sistema, 17 paletas de acento, más opciones de interfaz,
-gráfica de procesos por RAM/CPU/red/disco con resaltado enlazado, tarjetas de
-Acerca de con Instagram y el easter egg del avatar. La fase 10 corrigió los
-botones de enlace y las tarjetas sociales de Acerca de (estilo de
-`GtkLinkButton`), añadió fondos ilustrados libres de derechos con degradados
-de transparencia y motivos Cairo a los 13 temas extra de cultura popular,
-retiró Terminal, sumó Dark Souls, Metal Gear, Call of Duty y Assassin's Creed,
-y dio colores más sólidos y vivos en todos los temas.
+Acerca de, experiencia y accesibilidad).** El demonio, el CLI y la aplicación
+de escritorio funcionan con datos reales. La fase 9 añadió cinco bases
+ordenadas por luminosidad con modo automático del sistema, 17 paletas de acento,
+más opciones de interfaz, gráfica de procesos por RAM/CPU/red/disco con
+resaltado enlazado, tarjetas de Acerca de con Instagram y el easter egg del
+avatar. La fase 10 corrigió los botones de enlace y las tarjetas sociales de
+Acerca de (estilo de `GtkLinkButton`), añadió fondos ilustrados libres de
+derechos con degradados de transparencia y motivos Cairo a los 13 temas extra
+de cultura popular, retiró Terminal, sumó Dark Souls, Metal Gear, Call of Duty
+y Assassin's Creed, y dio colores más sólidos y vivos en todos los temas. La
+fase 11 añade paleta de comandos y atajos de teclado, perfiles de apariencia
+integrados y personalizados, exportación de gráficas en PNG y al portapapeles,
+umbrales visuales configurables en las gráficas de tráfico y latencia, y filas
+y controles de exportación accesibles.
+
+El módulo HostPOS WiFi (fase 12) añade administración completa de punto de acceso dentro de la misma aplicación, con integración real con las herramientas del sistema, políticas de acceso, DHCP, límites de velocidad, estadísticas y diagnóstico, y estados honestos de capacidad cuando faltan hardware, herramientas o permisos.
+El sistema de temas especiales amplía el catálogo a 22 temas con USA, Cuba, Comunismo, DEXTER, Money, GTA6, JAPON, España y Toxic, y añade un menú de canje en Configuración tras el easter egg del avatar: escribir el nombre de un tema desbloquea solo ese tema y lo guarda en `gui.json`.
 
 ## Qué hace
 
@@ -47,6 +54,16 @@ y dio colores más sólidos y vivos en todos los temas.
   frecuencia, señal, seguridad y velocidad) y escaneo de redes cercanas con
   `iw` y alternativa `nmcli`; la disponibilidad depende del hardware y de los
   permisos.
+- **HostPOS WiFi (administración de punto de acceso)**: páginas separadas en
+  la barra lateral: Dashboard, Dispositivos, Conexiones, Control de Acceso
+  (Blacklist y Whitelist), Configuración de WiFi y Red, Velocidad, Tráfico y
+  Estadísticas y Registro y Diagnóstico. El AP compartido WPA2-PSK + DHCP
+  básico funciona con NetworkManager (`nmcli` y permisos polkit del grupo
+  `wheel`) sin `hostapd` ni `sudo` sin contraseña; las funciones avanzadas usan
+  hostapd, dnsmasq, nftables, tc e iw reales cuando están disponibles y con
+  permisos. Declara con honestidad el backend y los estados `available`,
+  `needs_config`, `needs_permissions`, `unsupported` o `unavailable` cuando
+  faltan herramientas, permisos o hardware.
 - **Monitor de seguridad**: clasifica los sockets abiertos (escucha, entrantes,
   salientes, locales) y genera observaciones heurísticas con motivos
   explícitos; nunca presenta sospechas como amenazas confirmadas.
@@ -103,6 +120,7 @@ modules/
   cmdutil/    utilidades compartidas por los comandos
   tui/        interfaz de terminal
   dashboard/  modelo de lectura compartido por las interfaces
+  hotspot/    gestión de hotspot HostPOS WiFi y políticas
   app/        GUI nativa de escritorio (GTK) (make app; sentinel gui)
 pkg/          paquetes públicos
 docs/         documentación
@@ -164,20 +182,34 @@ de refresco de 1, 2, 5, 10 o 30 segundos. Red, Procesos y Tráfico sustituyen
 las barras proporcionales por valores numéricos claros, y la página de procesos
 añade una gráfica circular interactiva seleccionable por RAM, CPU, red o disco
 con leyenda al lado; al pasar el cursor por una porción se resaltan en la lista
-los procesos correspondientes y cada fila muestra CPU %, red y disco. Las
-gráficas de líneas usan curvas suaves con relleno corregido y datos
-interactivos al pasar el cursor o fijar con un clic, y las circulares resaltan
-la porción bajo el cursor. Las páginas se reorganizan en torno a los bloques
+los procesos correspondientes y cada fila muestra CPU %, red y disco. Las gráficas de líneas usan curvas suaves con relleno corregido, margen
+superior proporcional para que los picos y las líneas de cuadrícula no se
+salgan de la caja y datos interactivos al pasar el cursor o fijar con un clic,
+y las circulares resaltan la porción bajo el cursor. Las gráficas de tráfico,
+latencia y estadísticas ofrecen exportación PNG a la carpeta `exports/` del
+directorio de datos de la aplicación (el tooltip de PNG muestra la ruta exacta)
+y copia al portapapeles; Configuración permite dibujar líneas de referencia
+discontinuas opcionales de tráfico (MiB/s) y latencia (ms), ampliando la escala
+vertical si hace falta para que el umbral siga visible. `Ctrl+K` abre una
+paleta de comandos para saltar a cualquier página o ejecutar actualizar, pausar
+y ayuda; `F1` muestra la referencia de atajos de teclado. Configuración incluye
+cuatro perfiles de apariencia integrados y permite guardar el tema y las
+opciones actuales como perfiles personalizados con nombre, todos persistidos en
+`gui.json`. Las páginas se reorganizan en torno a los bloques
 más útiles, con buscador en conexiones, procesos, rutas, vecinos,
 dispositivos, eventos, paquetes, protocolos y redes Wi-Fi, ordenación de
 procesos, botones de copia, pausa/reanudar en la cabecera y vaciado del búfer.
 Protocolos añade una gráfica circular de tráfico con leyenda lateral. La
 página Acerca de muestra la foto de perfil de GitHub recortada en un marco
-redondeado, tarjetas homogéneas de GitHub, Telegram e Instagram, biografía y
-tarjetas de funciones; pulsar diez veces la foto del desarrollador la hace
-girar una vuelta y desbloquea 13 temas ilustrados de cultura popular (Matrix,
-Evangelion, Berserk, Naruto, One Piece, Cyberpunk, Vaporwave, Dragon Ball,
-Zelda, Dark Souls, Metal Gear, Call of Duty y Assassin's Creed). Cada tema
+redondeado, tarjetas homogéneas de GitHub, Telegram e Instagram con iconos y
+texto centrados y descripciones accesibles, biografía y tarjetas de funciones;
+pulsar diez veces la foto del desarrollador la hace girar una vuelta sin
+ocultarla y desbloquea un menú de canje y 22 temas ilustrados de cultura
+popular (Matrix, Evangelion, Berserk, Naruto, One Piece, Cyberpunk, Vaporwave,
+Dragon Ball, Zelda, Dark Souls, Metal Gear, Call of Duty, Assassin's Creed,
+USA, Cuba, Comunismo, DEXTER, Money, GTA6, JAPON, España y Toxic). En
+Configuración, escribir el nombre de un tema en la tarjeta de canje desbloquea
+solo ese tema y lo guarda. Cada tema
 extra pinta su fondo ilustrado libre de derechos tras superficies
 translúcidas, con degradados de transparencia y motivos procedurales Cairo,
 tanto a ventana completa como en la banda de Acerca de; las fuentes y
@@ -193,6 +225,25 @@ registro limitado a 1 MiB, para que las capturas grandes no agoten la memoria.
 Los resultados de los escaneos Wi-Fi están protegidos por una guarda de
 secuencia que descarta callbacks obsoletos. El avance se sigue en
 `DEVELOPMENT_PROGRESS.md`.
+
+El módulo **HostPOS WiFi** se divide en páginas independientes en la barra
+lateral: Dashboard, Dispositivos, Conexiones, Control de Acceso (Blacklist y
+Whitelist), Configuración de WiFi y Red, Velocidad, Tráfico y Estadísticas, y
+Registro y Diagnóstico. Usa herramientas reales del host y muestra estados
+honestos (`available`, `needs_config`, `needs_permissions`, `unsupported`,
+`unavailable`) cuando falta hardware, herramientas o permisos; nunca inventa
+datos ni simula un AP activo. Si NetworkManager autoriza `wifi.share.protected`
+y `settings.modify.system` (normalmente al grupo `wheel` vía polkit) y existe
+`nmcli`, HostPOS crea un perfil AP compartido (`hostpos-wifi-<adaptador>`) sin
+necesitar `hostapd` ni `sudo` sin contraseña: funcionan WPA2-PSK, SSID, canal,
+gateway/subred/pool DHCP/concesión; el DNS personalizado usa el DNS del sistema
+y las reservas DHCP se rechazan con un mensaje claro. Funciones avanzadas
+(WPA3, mixto, red abierta, SSID oculto, doble banda, anchos >20 MHz, límites de
+velocidad, control de acceso/aislamiento con nftables, DNS personalizado,
+reservas) requieren la ruta opcional hostapd + dnsmasq + nftables + iproute2 con
+root o `sudo` sin contraseña, y se informa cuando no está disponible. El
+historial y las estadísticas se guardan en una base SQLite propia del módulo
+(`hotspot.db`).
 
 Linux es la plataforma objetivo. Los binarios de Windows se compilan para
 mantener el código portable.

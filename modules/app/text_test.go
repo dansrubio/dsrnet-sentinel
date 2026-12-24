@@ -369,6 +369,30 @@ func TestEnglishTexts(t *testing.T) {
 }
 
 // TestCatalog checks every message has both languages with the same verbs.
+func TestAboutSocialDescriptions(t *testing.T) {
+	for _, key := range []string{
+		"about.openRepo", "about.openGithub", "about.openTelegram", "about.openInstagram",
+	} {
+		for _, l := range []lang{langES, langEN} {
+			if got := l.t(key); got == "" || got == key {
+				t.Errorf("%s[%q] = %q, want a description", key, l, got)
+			}
+		}
+	}
+	for _, want := range []string{"Ver GitHub del desarrollador", "Ver Instagram del desarrollador"} {
+		found := false
+		for _, pair := range catalog {
+			if pair[0] == want {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("catalog is missing Spanish description %q", want)
+		}
+	}
+}
+
 func TestCatalog(t *testing.T) {
 	verbs := regexp.MustCompile(`%[%a-z]`)
 	for key, m := range catalog {

@@ -120,15 +120,17 @@ func TestThemeColorsComplete(t *testing.T) {
 }
 
 func TestExtraThemes(t *testing.T) {
-	if len(extraThemes) != 13 {
-		t.Fatalf("extraThemes = %d, want 13 illustrated themes", len(extraThemes))
+	if len(extraThemes) != 22 {
+		t.Fatalf("extraThemes = %d, want 22 illustrated themes", len(extraThemes))
 	}
 	wantIDs := []string{
 		"extra-matrix", "extra-evangelion", "extra-berserk",
 		"extra-naruto", "extra-onepiece", "extra-cyberpunk",
 		"extra-vaporwave", "extra-dragonball", "extra-zelda",
 		"extra-darksouls", "extra-metalgear", "extra-callofduty",
-		"extra-assassinscreed",
+		"extra-assassinscreed", "extra-usa", "extra-cuba",
+		"extra-comunismo", "extra-dexter", "extra-money",
+		"extra-gta6", "extra-japon", "extra-espana", "extra-toxic",
 	}
 	seen := make(map[string]bool)
 	motifs := make(map[string]bool)

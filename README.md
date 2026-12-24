@@ -16,18 +16,30 @@ decoupled from any desktop shell. The UI is not the product; the engine is.
 
 ## Status
 
-**Phases 0–10 complete (engine, native GUI, traffic analysis, diagnostics,
+**Phases 0–11 complete (engine, native GUI, traffic analysis, diagnostics,
 Wi-Fi, security, statistics, optimisation and stability, interactivity and
 user experience, themes and customisation, illustrated themes and About
-polish).** The daemon, CLI and desktop application work with real data.
-Phase 9 added five brightness-ordered theme bases with automatic system mode,
-17 accent palettes, extra interface options, process charts by
-RAM/CPU/network/disk with hover highlighting, About cards with Instagram and
-the avatar easter egg. Phase 10 repaired the About link and social buttons
-(`GtkLinkButton` styling), gave the 13 pop-culture extra themes embedded
-royalty-free wallpapers with transparency gradients and Cairo motifs, retired
-Terminal, added Dark Souls, Metal Gear, Call of Duty and Assassin's Creed, and
-made colours across themes more solid and vibrant.
+polish, experience and accessibility).** The daemon, CLI and desktop
+application work with real data. Phase 9 added five brightness-ordered theme
+bases with automatic system mode, 17 accent palettes, extra interface options,
+process charts by RAM/CPU/network/disk with hover highlighting, About cards
+with Instagram and the avatar easter egg. Phase 10 repaired the About link and
+social buttons (`GtkLinkButton` styling), gave the 13 pop-culture extra themes
+embedded royalty-free wallpapers with transparency gradients and Cairo motifs,
+retired Terminal, added Dark Souls, Metal Gear, Call of Duty and Assassin's
+Creed, and made colours across themes more solid and vibrant. Phase 11 adds a
+command palette and keyboard shortcuts, built-in and custom appearance
+profiles, PNG and clipboard chart export, configurable visual thresholds on
+traffic and latency charts, and accessible palette rows and export controls.
+The HostPOS WiFi module (phase 12) adds complete hotspot administration inside
+the same application: real hostapd/dnsmasq/nftables/tc integration, access
+policies, DHCP reservations, bandwidth limits, traffic accounting and
+diagnostics, with honest capability states on systems where hardware, tools or
+permissions are missing.
+The special-theme system expands the catalog to 22 themes with USA, Cuba,
+Comunismo, DEXTER, Money, GTA6, JAPON, España and Toxic, and adds a redeem menu
+in Settings after the avatar easter egg: typing a theme name unlocks only that
+theme and persists it in `gui.json`.
 
 ## What it does
 
@@ -42,6 +54,18 @@ made colours across themes more solid and vibrant.
 - **Wi-Fi analysis** — wireless link status (SSID, BSSID, channel, frequency,
   signal, security, rate) and nearby network scans via `iw`, with an `nmcli`
   fallback; availability depends on hardware and permissions.
+- **HostPOS WiFi** — complete hotspot administration exposed as separate
+  sidebar pages: Dashboard, Devices, Connections, Access Control (Blacklist &
+  Whitelist), WiFi & Network Settings, Speed, Traffic & Statistics, and Log &
+  Diagnostics. Basic WPA2-PSK shared AP + DHCP work through NetworkManager
+  (`nmcli`, polkit wheel permissions) without `hostapd` or passwordless `sudo`;
+  advanced features use real hostapd, dnsmasq, nftables, tc and iw operations
+  when available/privileged. Includes sandboxed validation and rollback,
+  Blacklist > Whitelist > normal authentication priority, DHCP reservations,
+  bandwidth limits, real traffic accounting and CSV/JSON event export.
+  Hardware, tools, backend and permissions are detected honestly (`available`,
+  `unsupported`, `needs_config`, `needs_permissions`, `unavailable`) and never
+  simulated.
 - **Security monitor** — classifies open sockets (listening, inbound,
   outbound, local) and raises heuristic observations with explicit reasons;
   never presents suspicions as confirmed threats.
@@ -93,6 +117,7 @@ modules/
   cmdutil/    helpers shared by the commands
   tui/        terminal interface
   dashboard/  shared read model for the GUIs
+  hotspot/    HostPOS WiFi hotspot management, policy and accounting
   app/        native GTK desktop GUI (make app; sentinel gui)
 pkg/          public packages
 docs/         documentation
@@ -152,18 +177,46 @@ Processes and Traffic replace proportional bars with clear numeric values,
 and the process page adds an interactive donut chart selectable by RAM, CPU,
 network or disk with a side legend, while hovering a slice highlights the
 matching process rows in the list; rows show CPU %, network and disk traffic.
-Line charts use smooth curves with fixed fills and interactive hover/click-pin
-callouts, and donuts highlight the hovered slice. Pages are rearranged around
+Line charts use smooth curves with fixed fills, proportional top headroom so
+peaks and grid lines stay inside the box, and interactive hover/click-pin
+callouts, and donuts highlight the hovered slice. Traffic, latency and
+statistics charts offer PNG export into the application data directory's
+`exports/` folder (the PNG tooltip shows the exact path) and clipboard copy;
+Settings can draw optional dashed traffic (MiB/s) and latency (ms) threshold
+lines, expanding the vertical scale when needed so the reference line stays
+visible. `Ctrl+K` opens a command palette to jump to any page or run refresh,
+pause and help; `F1` shows the keyboard shortcut reference. Settings includes
+four built-in appearance profiles and lets users save the current theme and
+options as named custom profiles, all persisted in `gui.json`. Pages are rearranged around
 the most useful blocks, with search filters for connections, processes,
 routes, neighbours, devices, events, packets, protocols and Wi-Fi networks,
 process sorting, one-click copy chips, a header pause/resume control and a
 clear-buffer action. Protocols add a traffic donut chart with a side legend.
+The **HostPOS WiFi** module is split into separate left-sidebar pages:
+Dashboard, Devices, Connections, Access Control (Blacklist & Whitelist), WiFi
+& Network Settings, Speed, Traffic & Statistics, and Log & Diagnostics. It uses
+real host tools and reports honest `available`, `needs_config`,
+`needs_permissions`, `unsupported` and `unavailable` states; no mock data is
+shown. On hosts where NetworkManager grants `wifi.share.protected` and
+`settings.modify.system` (commonly `wheel` via polkit) and `nmcli` is present,
+HostPOS uses a NetworkManager shared AP profile (`hostpos-wifi-<adapter>`)
+without needing `hostapd` or passwordless `sudo`; WPA2-PSK, SSID, channel,
+gateway/subnet/DHCP pool/lease work, while custom DNS uses the system DNS and
+DHCP reservations are rejected. Advanced modes (WPA3, mixed, open, hidden SSID,
+dual band, channel widths >20 MHz, bandwidth limits, nftables access
+policy/client isolation, custom DNS, reservations) require the optional
+`hostapd` + `dnsmasq` + `nftables` + `iproute2` + root/`sudo -n` path and are
+reported honestly when unavailable.
+
 The About page shows a clipped rounded GitHub profile photo, homogeneous
-GitHub, Telegram and Instagram cards, biography and feature cards; tapping the
-developer's photo ten times spins it once and unlocks 13 illustrated
-pop-culture themes (Matrix, Evangelion, Berserk, Naruto, One Piece, Cyberpunk,
-Vaporwave, Dragon Ball, Zelda, Dark Souls, Metal Gear, Call of Duty and
-Assassin's Creed). Each extra theme paints its bundled royalty-free wallpaper
+GitHub, Telegram and Instagram cards with centred icons and labels plus
+accessible descriptions, biography and feature cards; tapping the developer's
+photo ten times spins it once without hiding it and unlocks a redeem menu and
+22 illustrated special themes (Matrix, Evangelion, Berserk, Naruto, One Piece,
+Cyberpunk, Vaporwave, Dragon Ball, Zelda, Dark Souls, Metal Gear, Call of Duty,
+Assassin's Creed, USA, Cuba, Comunismo, DEXTER, Money, GTA6, JAPON, España and
+Toxic). In Settings, typing a theme name in the redeem card unlocks that single
+theme and saves it. Each extra theme paints its bundled royalty-free wallpaper
 behind translucent surfaces plus transparency gradients and procedural Cairo
 motifs, both full-window and as an About banner; sources and licences are in
 [asset credits](modules/app/assets/CREDITS.md). The interface speaks Spanish

@@ -5,6 +5,7 @@ package gtkui
 
 /*
 #cgo pkg-config: gtk4
+#cgo LDFLAGS: -lm
 #cgo CFLAGS: -Wno-deprecated-declarations
 #include <gtk/gtk.h>
 #include <stdlib.h>
@@ -26,6 +27,8 @@ extern void goChartClick(void *data, double x, double y);
 extern void goDonutMotion(void *data, double x, double y, int width, int height);
 extern void goDonutLeave(void *data);
 extern void goEntryChanged(void *data);
+extern void goDropDownSelected(void *data);
+extern gboolean goKeyPressed(void *data, guint keyval, guint state);
 
 static void activate_cb(GtkApplication *app, void *data) { goActivate(data); }
 static void clicked_cb(GtkButton *btn, void *data) { goButtonClicked(data); }
@@ -73,6 +76,46 @@ static void entry_changed_cb(GtkEditable *e, void *data) {
 }
 static void connect_entry_changed(void *w, void *data) {
 	g_signal_connect(w, "changed", G_CALLBACK(entry_changed_cb), data);
+}
+static void drop_down_selected_cb(GObject *obj, GParamSpec *pspec, void *data) {
+	(void)obj;
+	(void)pspec;
+	goDropDownSelected(data);
+}
+static void connect_drop_down_selected(void *w, void *data) {
+	g_signal_connect(w, "notify::selected", G_CALLBACK(drop_down_selected_cb), data);
+}
+static gboolean key_pressed_cb(GtkEventControllerKey *c, guint keyval, guint keycode,
+		GdkModifierType state, void *data) {
+	(void)c;
+	(void)keycode;
+	return goKeyPressed(data, keyval, (guint)state);
+}
+static void connect_key_controller(void *win, void *data) {
+	GtkEventController *kc = gtk_event_controller_key_new();
+	gtk_event_controller_set_propagation_phase(kc, GTK_PHASE_CAPTURE);
+	g_signal_connect(kc, "key-pressed", G_CALLBACK(key_pressed_cb), data);
+	gtk_widget_add_controller((GtkWidget *)win, kc);
+}
+static const char *key_name(guint keyval) { return gdk_keyval_name(keyval); }
+static int key_state_ctrl(guint state) { return (state & GDK_CONTROL_MASK) != 0; }
+static int key_state_alt(guint state) { return (state & GDK_ALT_MASK) != 0; }
+static int key_state_shift(guint state) { return (state & GDK_SHIFT_MASK) != 0; }
+static int set_clipboard_png(GtkWidget *w, const void *data, gsize len) {
+	if (w == NULL || data == NULL || len == 0) return 0;
+	GdkClipboard *cb = gtk_widget_get_clipboard(w);
+	if (cb == NULL) return 0;
+	GBytes *bytes = g_bytes_new(data, len);
+	GError *err = NULL;
+	GdkTexture *texture = gdk_texture_new_from_bytes(bytes, &err);
+	g_bytes_unref(bytes);
+	if (texture == NULL) {
+		if (err != NULL) g_error_free(err);
+		return 0;
+	}
+	gdk_clipboard_set_texture(cb, texture);
+	g_object_unref(texture);
+	return 1;
 }
 
 static void connect_activate(void *app) {
@@ -193,6 +236,14 @@ static GtkWidget *new_drop_down(char **items) {
 	gtk_widget_set_hexpand(w, FALSE);
 	return w;
 }
+static void drop_down_set_items(void *w, char **items) {
+	GtkStringList *list = gtk_string_list_new((const char * const *)items);
+	GtkSingleSelection *sel = gtk_single_selection_new(G_LIST_MODEL(list));
+	g_signal_handlers_block_by_func(w, G_CALLBACK(drop_down_selected_cb), w);
+	gtk_drop_down_set_model(GTK_DROP_DOWN(w), G_LIST_MODEL(sel));
+	g_signal_handlers_unblock_by_func(w, G_CALLBACK(drop_down_selected_cb), w);
+	g_object_unref(sel);
+}
 static GtkWidget *new_flow_box(void) {
 	GtkWidget *w = gtk_flow_box_new();
 	gtk_flow_box_set_selection_mode(GTK_FLOW_BOX(w), GTK_SELECTION_NONE);
@@ -215,7 +266,9 @@ static guint drop_down_selected(GtkWidget *w) {
 	return gtk_drop_down_get_selected(GTK_DROP_DOWN(w));
 }
 static void drop_down_select(GtkWidget *w, guint pos) {
+	g_signal_handlers_block_by_func(w, G_CALLBACK(drop_down_selected_cb), w);
 	gtk_drop_down_set_selected(GTK_DROP_DOWN(w), pos);
+	g_signal_handlers_unblock_by_func(w, G_CALLBACK(drop_down_selected_cb), w);
 }
 static GtkWidget *new_entry_widget(const char *text) {
 	GtkWidget *e = gtk_entry_new();
@@ -228,6 +281,12 @@ static void entry_set_text(GtkWidget *w, const char *text) {
 }
 static void entry_set_placeholder(GtkWidget *w, const char *text) {
 	gtk_entry_set_placeholder_text(GTK_ENTRY(w), text);
+}
+static void entry_set_visibility(GtkWidget *w, gboolean visible) {
+	gtk_entry_set_visibility(GTK_ENTRY(w), visible);
+}
+static void button_set_label(void *w, const char *text) {
+	gtk_button_set_label(GTK_BUTTON(w), text);
 }
 static void label_set_selectable(GtkWidget *w, gboolean selectable) {
 	gtk_label_set_selectable(GTK_LABEL(w), selectable);
@@ -270,6 +329,9 @@ static GtkWidget *new_picture_from_file(const char *path, int size) {
 static void set_clipboard_text(GtkWidget *w, const char *text) {
 	GdkClipboard *cb = gtk_widget_get_clipboard(w);
 	if (cb != NULL) gdk_clipboard_set_text(cb, text);
+}
+static void set_accessible_label(GtkWidget *w, const char *text) {
+	gtk_accessible_update_property(GTK_ACCESSIBLE(w), GTK_ACCESSIBLE_PROPERTY_LABEL, text, -1);
 }
 static int window_is_minimized(GtkWindow *win) {
 	GdkSurface *surface = gtk_native_get_surface(GTK_NATIVE(win));
@@ -402,7 +464,9 @@ static void draw_chart(cairo_t *cr, int width, int height,
 		double rxr, double rxg, double rxb, double txr, double txg, double txb,
 		double gr, double gg, double gb, int filled,
 		int hover, const char *line1, const char *line2,
-		double tr, double tg, double tb, double br, double bg, double bb) {
+		double tr, double tg, double tb, double br, double bg, double bb,
+		double threshold, double thr_r, double thr_g, double thr_b,
+		const char *threshold_label) {
 	double pad = 14.0;
 	double w = width - 2.0 * pad;
 	double h = height - 2.0 * pad;
@@ -419,6 +483,39 @@ static void draw_chart(cairo_t *cr, int width, int height,
 	cairo_move_to(cr, pad, pad + h);
 	cairo_line_to(cr, pad + w, pad + h);
 	cairo_stroke(cr);
+	if (threshold > 0.0 && max > 0.0) {
+		double tv = chart_clamp(threshold, max);
+		double ty = pad + h * (1.0 - tv / max);
+		double dash[] = {6.0, 4.0};
+		cairo_save(cr);
+		cairo_set_dash(cr, dash, 2, 0.0);
+		cairo_set_line_width(cr, 1.4);
+		cairo_set_source_rgba(cr, thr_r, thr_g, thr_b, 0.85);
+		cairo_move_to(cr, pad, ty);
+		cairo_line_to(cr, pad + w, ty);
+		cairo_stroke(cr);
+		cairo_restore(cr);
+		if (threshold_label != NULL && threshold_label[0] != '\0') {
+			cairo_select_font_face(cr, "Sans", CAIRO_FONT_SLANT_NORMAL,
+				CAIRO_FONT_WEIGHT_NORMAL);
+			cairo_set_font_size(cr, 10.0);
+			cairo_text_extents_t te;
+			cairo_text_extents(cr, threshold_label, &te);
+			double lx = pad + 4.0;
+			double ly = ty - 5.0;
+			if (ly - te.height < pad) ly = ty + te.height + 4.0;
+			if (lx + te.width + 12.0 > pad + w) lx = pad + w - te.width - 12.0;
+			if (lx < pad + 2.0) lx = pad + 2.0;
+			chart_round_rect(cr, lx - 4.0, ly - te.height - 1.0,
+				te.width + 8.0, te.height + 4.0, 4.0);
+			cairo_set_source_rgba(cr, br, bg, bb, 0.88);
+			cairo_fill(cr);
+			cairo_set_source_rgba(cr, thr_r, thr_g, thr_b, 1.0);
+			cairo_move_to(cr, lx, ly);
+			cairo_show_text(cr, threshold_label);
+			cairo_new_path(cr);
+		}
+	}
 	chart_series(cr, pad, w, h, tx, ntx, max, txr, txg, txb, filled);
 	chart_series(cr, pad, w, h, rx, nrx, max, rxr, rxg, rxb, filled);
 	if (hover >= 0 && nrx > 0) {
@@ -456,6 +553,47 @@ static void draw_chart(cairo_t *cr, int width, int height,
 			tr, tg, tb, br, bg, bb, gr, gg, gb);
 	}
 }
+typedef struct {
+	GByteArray *bytes;
+} PngBuf;
+static cairo_status_t png_write_cb(void *closure, const unsigned char *data, unsigned int length) {
+	PngBuf *buf = (PngBuf *)closure;
+	g_byte_array_append(buf->bytes, data, length);
+	return CAIRO_STATUS_SUCCESS;
+}
+static unsigned char *chart_png_bytes(int width, int height,
+		const double *rx, int nrx, const double *tx, int ntx, double max,
+		double rxr, double rxg, double rxb, double txr, double txg, double txb,
+		double gr, double gg, double gb, int filled,
+		double tr, double tg, double tb, double br, double bg, double bb,
+		double threshold, double thr_r, double thr_g, double thr_b,
+		const char *threshold_label, size_t *out_len) {
+	if (width <= 0 || height <= 0 || out_len == NULL) return NULL;
+	cairo_surface_t *surface = cairo_image_surface_create(CAIRO_FORMAT_ARGB32, width, height);
+	if (cairo_surface_status(surface) != CAIRO_STATUS_SUCCESS) {
+		cairo_surface_destroy(surface);
+		return NULL;
+	}
+	cairo_t *cr = cairo_create(surface);
+	cairo_set_source_rgba(cr, br, bg, bb, 1.0);
+	cairo_paint(cr);
+	draw_chart(cr, width, height, rx, nrx, tx, ntx, max,
+		rxr, rxg, rxb, txr, txg, txb, gr, gg, gb, filled,
+		-1, "", "", tr, tg, tb, br, bg, bb,
+		threshold, thr_r, thr_g, thr_b, threshold_label);
+	cairo_destroy(cr);
+	PngBuf buf;
+	buf.bytes = g_byte_array_new();
+	cairo_status_t status = cairo_surface_write_to_png_stream(surface, png_write_cb, &buf);
+	cairo_surface_destroy(surface);
+	if (status != CAIRO_STATUS_SUCCESS) {
+		g_byte_array_free(buf.bytes, TRUE);
+		return NULL;
+	}
+	*out_len = (size_t)buf.bytes->len;
+	return g_byte_array_free(buf.bytes, FALSE);
+}
+static void chart_png_free(void *p) { g_free(p); }
 static int system_prefers_dark(void) {
 	GSettingsSchemaSource *src = g_settings_schema_source_get_default();
 	if (src != NULL) {
@@ -653,6 +791,18 @@ static void motif_line(cairo_t *cr, double x1, double y1, double x2, double y2) 
 	cairo_move_to(cr, x1, y1);
 	cairo_line_to(cr, x2, y2);
 	cairo_stroke(cr);
+}
+
+static void motif_star_shape(cairo_t *cr, double cx, double cy, double r) {
+	for (int i = 0; i < 10; i++) {
+		double a = -1.5707963267948966 + i * 0.6283185307179586;
+		double rr = (i % 2 == 0) ? r : r * 0.42;
+		double x = cx + rr * cos(a);
+		double y = cy + rr * sin(a);
+		if (i == 0) cairo_move_to(cr, x, y);
+		else cairo_line_to(cr, x, y);
+	}
+	cairo_close_path(cr);
 }
 
 static void motif_draw_cover(cairo_t *cr, MotifData *d, int width, int height, double alpha) {
@@ -873,6 +1023,105 @@ static void motif_draw_cb(GtkDrawingArea *area, cairo_t *cr, int width, int heig
 		cairo_stroke(cr);
 		cairo_arc(cr, ox, oy, 62, 3.34, 6.08);
 		cairo_stroke(cr);
+	} else if (strcmp(kind, "usa") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.34);
+		cairo_set_line_width(cr, 6.0);
+		for (int i = 0; i < 6; i++) motif_line(cr, width * 0.58, 22 + i * 22, width, 22 + i * 22);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.72);
+		for (int i = 0; i < 8; i++) {
+			motif_star_shape(cr, width * 0.66 + (i % 4) * 34, cy - 30 + (i / 4) * 36, 12);
+			cairo_fill(cr);
+		}
+	} else if (strcmp(kind, "cuba") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.38);
+		cairo_set_line_width(cr, 5.0);
+		for (int i = 0; i < 5; i++) motif_line(cr, width * 0.45, 24 + i * 26, width, 24 + i * 26);
+		cairo_move_to(cr, width * 0.52, cy - 74);
+		cairo_line_to(cr, width * 0.84, cy);
+		cairo_line_to(cr, width * 0.52, cy + 74);
+		cairo_close_path(cr);
+		cairo_stroke(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.82);
+		motif_star_shape(cr, width * 0.63, cy, 24);
+		cairo_fill(cr);
+	} else if (strcmp(kind, "comunismo") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.62);
+		motif_star_shape(cr, width * 0.76, cy - 6, 46);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.38);
+		cairo_set_line_width(cr, 5.0);
+		cairo_arc(cr, width * 0.76, cy + 40, 72, 0.4, 2.7);
+		cairo_stroke(cr);
+		motif_line(cr, width * 0.66, cy + 74, width * 0.86, cy + 22);
+	} else if (strcmp(kind, "dexter") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.66);
+		cairo_set_line_width(cr, 3.0);
+		cairo_move_to(cr, width * 0.78, cy - 68);
+		cairo_curve_to(cr, width * 0.72, cy - 18, width * 0.69, cy + 10, width * 0.72, cy + 34);
+		cairo_curve_to(cr, width * 0.76, cy + 66, width * 0.84, cy + 62, width * 0.87, cy + 28);
+		cairo_curve_to(cr, width * 0.88, cy + 6, width * 0.82, cy - 26, width * 0.78, cy - 68);
+		cairo_fill(cr);
+		cairo_arc(cr, width * 0.62, cy + 46, 10, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_arc(cr, width * 0.92, cy - 34, 7, 0, 6.283185307179586);
+		cairo_fill(cr);
+	} else if (strcmp(kind, "money") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.58);
+		cairo_set_line_width(cr, 5.0);
+		for (int i = 0; i < 3; i++) {
+			cairo_rectangle(cr, width * 0.58 + i * 18, cy - 38 + i * 18, 170, 86);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.58);
+		motif_line(cr, width * 0.78, cy - 24, width * 0.78, cy + 58);
+		cairo_arc(cr, width * 0.78, cy - 6, 20, 0.2, 2.94);
+		cairo_stroke(cr);
+		cairo_arc(cr, width * 0.78, cy + 36, 20, 3.34, 6.08);
+		cairo_stroke(cr);
+	} else if (strcmp(kind, "gta6") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.58);
+		cairo_arc(cr, width * 0.76, cy - 16, 58, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.42);
+		cairo_set_line_width(cr, 2.0);
+		for (int i = -5; i <= 5; i++) motif_line(cr, width * 0.76 + i * 16, cy + 42, width * 0.76 + i * 54, height);
+		for (int i = 0; i < 4; i++) motif_line(cr, 0, cy + 58 + i * 14, width, cy + 58 + i * 14);
+	} else if (strcmp(kind, "japon") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.66);
+		cairo_arc(cr, width * 0.76, cy - 8, 54, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.34);
+		cairo_set_line_width(cr, 5.0);
+		motif_line(cr, width * 0.60, cy + 74, width * 0.92, cy + 74);
+		motif_line(cr, width * 0.64, cy + 74, width * 0.64, cy + 118);
+		motif_line(cr, width * 0.88, cy + 74, width * 0.88, cy + 118);
+		motif_line(cr, width * 0.58, cy + 88, width * 0.94, cy + 88);
+	} else if (strcmp(kind, "espana") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.58);
+		cairo_arc(cr, width * 0.78, cy - 12, 42, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_line_width(cr, 3.0);
+		for (int i = 0; i < 12; i++) {
+			double a = i * 0.5235987755982988;
+			motif_line(cr, width * 0.78 + cos(a) * 58, cy - 12 + sin(a) * 58,
+				width * 0.78 + cos(a) * 94, cy - 12 + sin(a) * 94);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.34);
+		motif_line(cr, width * 0.56, cy + 66, width, cy + 66);
+		motif_line(cr, width * 0.58, cy + 82, width, cy + 82);
+	} else if (strcmp(kind, "toxic") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.58);
+		for (int i = 0; i < 3; i++) {
+			double a = -1.5707963267948966 + i * 2.0943951023931953;
+			cairo_arc(cr, width * 0.76 + cos(a) * 42, cy - 6 + sin(a) * 42, 38, 0, 6.283185307179586);
+			cairo_fill(cr);
+		}
+		cairo_set_source_rgba(cr, d->surface[0], d->surface[1], d->surface[2], 0.92);
+		cairo_arc(cr, width * 0.76, cy - 6, 30, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.72);
+		cairo_arc(cr, width * 0.76, cy - 6, 13, 0, 6.283185307179586);
+		cairo_fill(cr);
 	} else {
 		for (int i = -2; i < 12; i++) {
 			cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.22);
@@ -1020,6 +1269,80 @@ static void backdrop_emblem(cairo_t *cr, MotifData *d, int width, int height) {
 		cairo_stroke(cr);
 		cairo_arc(cr, ex, ey, 118, 3.38, 6.03);
 		cairo_stroke(cr);
+	} else if (strcmp(kind, "usa") == 0 || strcmp(kind, "cuba") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.42);
+		cairo_set_line_width(cr, 7.0);
+		for (int i = -3; i <= 3; i++) motif_line(cr, ex - 120, ey + i * 26, ex + 120, ey + i * 26);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.72);
+		motif_star_shape(cr, ex, ey, 54);
+		cairo_fill(cr);
+	} else if (strcmp(kind, "comunismo") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.62);
+		motif_star_shape(cr, ex, ey, 82);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.40);
+		cairo_set_line_width(cr, 6.0);
+		cairo_arc(cr, ex, ey + 18, 112, 0.35, 2.85);
+		cairo_stroke(cr);
+	} else if (strcmp(kind, "dexter") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.62);
+		cairo_move_to(cr, ex, ey - 112);
+		cairo_curve_to(cr, ex - 58, ey - 24, ex - 72, ey + 42, ex - 20, ey + 82);
+		cairo_curve_to(cr, ex + 34, ey + 112, ex + 74, ey + 62, ex + 56, ey + 4);
+		cairo_curve_to(cr, ex + 42, ey - 46, ex + 16, ey - 86, ex, ey - 112);
+		cairo_fill(cr);
+	} else if (strcmp(kind, "money") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.56);
+		cairo_set_line_width(cr, 6.0);
+		for (int i = 0; i < 3; i++) {
+			cairo_rectangle(cr, ex - 112 + i * 14, ey - 66 + i * 20, 196, 104);
+			cairo_stroke(cr);
+		}
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.58);
+		motif_line(cr, ex, ey - 44, ex, ey + 60);
+		cairo_arc(cr, ex, ey - 18, 28, 0.2, 2.94);
+		cairo_stroke(cr);
+		cairo_arc(cr, ex, ey + 32, 28, 3.34, 6.08);
+		cairo_stroke(cr);
+	} else if (strcmp(kind, "gta6") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.55);
+		cairo_arc(cr, ex, ey - 26, 82, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.36);
+		cairo_set_line_width(cr, 3.0);
+		for (int i = -4; i <= 4; i++) motif_line(cr, ex + i * 24, ey + 62, ex + i * 80, height);
+	} else if (strcmp(kind, "japon") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.62);
+		cairo_arc(cr, ex, ey - 18, 78, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, tx[0], tx[1], tx[2], 0.34);
+		cairo_set_line_width(cr, 8.0);
+		motif_line(cr, ex - 130, ey + 92, ex + 130, ey + 92);
+		motif_line(cr, ex - 90, ey + 92, ex - 90, ey + 172);
+		motif_line(cr, ex + 90, ey + 92, ex + 90, ey + 172);
+	} else if (strcmp(kind, "espana") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.58);
+		cairo_arc(cr, ex, ey - 16, 54, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_line_width(cr, 4.0);
+		for (int i = 0; i < 12; i++) {
+			double a = i * 0.5235987755982988;
+			motif_line(cr, ex + cos(a) * 76, ey - 16 + sin(a) * 76,
+				ex + cos(a) * 126, ey - 16 + sin(a) * 126);
+		}
+	} else if (strcmp(kind, "toxic") == 0) {
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.56);
+		for (int i = 0; i < 3; i++) {
+			double a = -1.5707963267948966 + i * 2.0943951023931953;
+			cairo_arc(cr, ex + cos(a) * 64, ey + sin(a) * 64, 56, 0, 6.283185307179586);
+			cairo_fill(cr);
+		}
+		cairo_set_source_rgba(cr, d->bg[0], d->bg[1], d->bg[2], 0.92);
+		cairo_arc(cr, ex, ey, 44, 0, 6.283185307179586);
+		cairo_fill(cr);
+		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.72);
+		cairo_arc(cr, ex, ey, 19, 0, 6.283185307179586);
+		cairo_fill(cr);
 	} else if (strcmp(kind, "matrix") == 0) {
 		cairo_set_source_rgba(cr, ac[0], ac[1], ac[2], 0.45);
 		for (int col = 0; col < 9; col++) {
@@ -1101,7 +1424,18 @@ static GtkWidget *new_backdrop_widget(void) {
 }
 
 static void set_prefer_dark(gboolean dark) {
-	g_object_set(gtk_settings_get_default(), "gtk-application-prefer-dark-theme", dark, NULL);
+	GtkSettings *settings = gtk_settings_get_default();
+	if (settings == NULL) {
+		return;
+	}
+	GObjectClass *klass = G_OBJECT_GET_CLASS(settings);
+	if (g_object_class_find_property(klass, "gtk-interface-color-scheme") != NULL) {
+		g_object_set(settings, "gtk-interface-color-scheme", dark ? 2 : 3, NULL);
+		return;
+	}
+	if (g_object_class_find_property(klass, "gtk-application-prefer-dark-theme") != NULL) {
+		g_object_set(settings, "gtk-application-prefer-dark-theme", dark, NULL);
+	}
 }
 static GtkCssProvider *app_css_provider = NULL;
 static void add_css_for_display(const char *css) {
@@ -1117,6 +1451,7 @@ static void add_css_for_display(const char *css) {
 import "C"
 
 import (
+	"errors"
 	"math"
 	"strconv"
 	"strings"
@@ -1127,13 +1462,21 @@ import (
 // --- callback registries (single-threaded: all calls happen on the GTK thread) ---
 
 var (
-	activateFn      func()
-	clickedHandlers = make(map[unsafe.Pointer]func())
-	closeHandlers   = make(map[unsafe.Pointer]func() bool)
-	toggledHandlers = make(map[unsafe.Pointer]func())
-	changedHandlers = make(map[unsafe.Pointer]func())
-	tickFn          func() bool
+	activateFn       func()
+	clickedHandlers  = make(map[unsafe.Pointer]func())
+	closeHandlers    = make(map[unsafe.Pointer]func() bool)
+	toggledHandlers  = make(map[unsafe.Pointer]func())
+	changedHandlers  = make(map[unsafe.Pointer]func())
+	selectedHandlers = make(map[unsafe.Pointer]func())
+	keyHandlers      = make(map[unsafe.Pointer]func(KeyEvent) bool)
+	tickFn           func() bool
 )
+
+// KeyEvent is a key press forwarded by the window key controller.
+type KeyEvent struct {
+	Key              string
+	Ctrl, Alt, Shift bool
+}
 
 //export goActivate
 func goActivate(data unsafe.Pointer) {
@@ -1161,6 +1504,33 @@ func goEntryChanged(data unsafe.Pointer) {
 	if fn := changedHandlers[data]; fn != nil {
 		fn()
 	}
+}
+
+//export goDropDownSelected
+func goDropDownSelected(data unsafe.Pointer) {
+	if fn := selectedHandlers[data]; fn != nil {
+		fn()
+	}
+}
+
+//export goKeyPressed
+func goKeyPressed(data unsafe.Pointer, keyval, state C.guint) C.gboolean {
+	fn := keyHandlers[data]
+	if fn == nil {
+		return C.FALSE
+	}
+	var key string
+	if name := C.key_name(keyval); name != nil {
+		key = C.GoString(name)
+	}
+	ev := KeyEvent{
+		Key: key, Ctrl: C.key_state_ctrl(state) != 0,
+		Alt: C.key_state_alt(state) != 0, Shift: C.key_state_shift(state) != 0,
+	}
+	if fn(ev) {
+		return C.TRUE
+	}
+	return C.FALSE
 }
 
 //export goCloseRequest
@@ -1406,15 +1776,20 @@ func goDrawChart(data unsafe.Pointer, cr *C.cairo_t, width, height C.int) {
 	defer C.free(unsafe.Pointer(c1))
 	c2 := C.CString(line2)
 	defer C.free(unsafe.Pointer(c2))
+	ct := C.CString(st.thresholdLabel)
+	defer C.free(unsafe.Pointer(ct))
 	C.draw_chart(cr, width, height, first, C.int(len(st.first)), second, C.int(len(st.second)),
-		C.double(st.max),
+		C.double(st.displayMax()),
 		C.double(st.firstColor[0]), C.double(st.firstColor[1]), C.double(st.firstColor[2]),
 		C.double(st.secondColor[0]), C.double(st.secondColor[1]), C.double(st.secondColor[2]),
 		C.double(st.gridColor[0]), C.double(st.gridColor[1]), C.double(st.gridColor[2]),
 		cBool(st.filled),
 		C.int(hover), c1, c2,
 		C.double(st.textColor[0]), C.double(st.textColor[1]), C.double(st.textColor[2]),
-		C.double(st.surfaceColor[0]), C.double(st.surfaceColor[1]), C.double(st.surfaceColor[2]))
+		C.double(st.surfaceColor[0]), C.double(st.surfaceColor[1]), C.double(st.surfaceColor[2]),
+		C.double(st.threshold),
+		C.double(st.thresholdColor[0]), C.double(st.thresholdColor[1]), C.double(st.thresholdColor[2]),
+		ct)
 }
 
 // chartIndexAt maps a pointer x coordinate to the nearest sample index.
@@ -1542,6 +1917,13 @@ func (w *Widget) SetTooltipText(text string) {
 	C.gtk_widget_set_tooltip_text(w.c(), cs)
 }
 
+// SetAccessibleLabel sets the accessible name announced by screen readers.
+func (w *Widget) SetAccessibleLabel(text string) {
+	cs := C.CString(text)
+	defer C.free(unsafe.Pointer(cs))
+	C.set_accessible_label(w.c(), cs)
+}
+
 // CopyText puts text on the display clipboard (for one-click copy buttons).
 func (w *Widget) CopyText(text string) {
 	cs := cString(text)
@@ -1576,6 +1958,15 @@ func (w *Widget) SetSizeRequest(width, height int) {
 
 // SetHAlignStart keeps the widget at its natural width, on the left.
 func (w *Widget) SetHAlignStart() { C.gtk_widget_set_halign(w.c(), C.GTK_ALIGN_START) }
+
+// SetHAlignCenter keeps the widget at its natural width, centred horizontally.
+func (w *Widget) SetHAlignCenter() { C.gtk_widget_set_halign(w.c(), C.GTK_ALIGN_CENTER) }
+
+// SetVAlignCenter keeps the widget at its natural height, centred vertically.
+func (w *Widget) SetVAlignCenter() { C.gtk_widget_set_valign(w.c(), C.GTK_ALIGN_CENTER) }
+
+// GrabFocus gives the widget keyboard focus.
+func (w *Widget) GrabFocus() { C.gtk_widget_grab_focus(w.c()) }
 
 // SystemPrefersDark reports whether the desktop settings ask for a dark theme,
 // reading the desktop colour scheme without being fooled by SetPreferDark.
@@ -1641,6 +2032,13 @@ func (b *Button) SetChild(child Widgetter) {
 	C.gtk_button_set_child((*C.GtkButton)(b.p), child.gtkWidget().c())
 }
 
+// SetLabel replaces the button text, dropping any custom child widget.
+func (b *Button) SetLabel(text string) {
+	cs := cString(text)
+	defer freeString(cs)
+	C.button_set_label(b.p, cs)
+}
+
 // ConnectClicked registers f to run when the button is activated.
 func (b *Button) ConnectClicked(f func()) {
 	clickedHandlers[b.p] = f
@@ -1676,6 +2074,16 @@ func NewDropDown(items []string) *DropDown {
 	return &DropDown{Widget{p: unsafe.Pointer(C.new_drop_down(&arr[0]))}}
 }
 
+// SetItems replaces the dropdown items, resetting the selection to the first one.
+func (d *DropDown) SetItems(items []string) {
+	if len(items) == 0 {
+		items = []string{"—"}
+	}
+	arr := cStringArray(items)
+	defer freeCStringArray(arr)
+	C.drop_down_set_items(d.p, &arr[0])
+}
+
 // Selected returns the selected index, or -1 when nothing is selected.
 func (d *DropDown) Selected() int {
 	n := C.drop_down_selected(d.c())
@@ -1691,6 +2099,12 @@ func (d *DropDown) SetSelected(i int) {
 		return
 	}
 	C.drop_down_select(d.c(), C.guint(i))
+}
+
+// ConnectSelected registers f to run when the selected item changes.
+func (d *DropDown) ConnectSelected(f func()) {
+	selectedHandlers[d.p] = f
+	C.connect_drop_down_selected(d.p, d.p)
 }
 
 // Entry wraps a GtkEntry single-line text field.
@@ -1718,6 +2132,15 @@ func (e *Entry) SetPlaceholder(text string) {
 	cs := cString(text)
 	defer freeString(cs)
 	C.entry_set_placeholder(e.c(), cs)
+}
+
+// SetVisibility shows or hides the typed text (used for passwords).
+func (e *Entry) SetVisibility(visible bool) {
+	if visible {
+		C.entry_set_visibility(e.c(), C.TRUE)
+		return
+	}
+	C.entry_set_visibility(e.c(), C.FALSE)
 }
 
 // ConnectChanged registers f to run whenever the field text changes.
@@ -1830,6 +2253,15 @@ func (b *Box) Remove(child Widgetter) {
 
 // SetHomogeneous gives every child of the box the same size.
 func (b *Box) SetHomogeneous(v bool) { C.gtk_box_set_homogeneous((*C.GtkBox)(b.p), cBool(v)) }
+
+// Children returns the current children of the box.
+func (b *Box) Children() []Widgetter {
+	var out []Widgetter
+	for p := C.gtk_widget_get_first_child(b.c()); p != nil; p = C.gtk_widget_get_next_sibling(p) {
+		out = append(out, &Widget{p: unsafe.Pointer(p)})
+	}
+	return out
+}
 
 // --- FlowBox ----------------------------------------------------------------
 
@@ -1996,6 +2428,13 @@ func (w *ApplicationWindow) IsMinimized() bool {
 	return C.window_is_minimized((*C.GtkWindow)(w.p)) != 0
 }
 
+// ConnectKeys registers a key-press handler on the window. Returning true
+// consumes the event; false lets GTK dispatch it to the focused widget.
+func (w *ApplicationWindow) ConnectKeys(f func(KeyEvent) bool) {
+	keyHandlers[w.p] = f
+	C.connect_key_controller(w.p, w.p)
+}
+
 // ConnectCloseRequest registers f to run when the window is asked to close.
 // Returning true from f cancels the close; false lets it proceed.
 func (w *ApplicationWindow) ConnectCloseRequest(f func() bool) {
@@ -2012,11 +2451,33 @@ type chartState struct {
 	firstColor, secondColor [3]float64
 	gridColor               [3]float64
 	textColor, surfaceColor [3]float64
+	threshold               float64
+	thresholdLabel          string
+	thresholdColor          [3]float64
 	filled                  bool
 	labels                  []string
 	firstLabel, secondLabel string
 	format                  func(float64) string
 	hover, pinned           int
+}
+
+// chartDisplayMax returns the axis ceiling including the configured threshold
+// so the reference line is always visible inside the plot.
+func chartDisplayMax(max, threshold float64) float64 {
+	if math.IsNaN(max) || math.IsInf(max, 0) || max <= 0 {
+		max = 1
+	}
+	if threshold > 0 && !math.IsNaN(threshold) && !math.IsInf(threshold, 0) {
+		if limit := threshold * 1.05; limit > max {
+			return limit
+		}
+	}
+	return max
+}
+
+// displayMax applies chartDisplayMax to the chart state.
+func (st *chartState) displayMax() float64 {
+	return chartDisplayMax(st.max, st.threshold)
 }
 
 // activeIndex is the sample shown in the chart callout: hover wins over pin.
@@ -2079,15 +2540,16 @@ func NewChart(height int, filled bool) *Chart {
 	w := C.new_chart_widget(C.int(height))
 	ptr := unsafe.Pointer(w)
 	st := &chartState{
-		firstColor:   [3]float64{0.23, 0.51, 0.96},
-		secondColor:  [3]float64{0.85, 0.55, 0.1},
-		gridColor:    [3]float64{0.55, 0.6, 0.68},
-		textColor:    [3]float64{0.12, 0.16, 0.22},
-		surfaceColor: [3]float64{1, 1, 1},
-		max:          1,
-		filled:       filled,
-		hover:        -1,
-		pinned:       -1,
+		firstColor:     [3]float64{0.23, 0.51, 0.96},
+		secondColor:    [3]float64{0.85, 0.55, 0.1},
+		gridColor:      [3]float64{0.55, 0.6, 0.68},
+		textColor:      [3]float64{0.12, 0.16, 0.22},
+		surfaceColor:   [3]float64{1, 1, 1},
+		thresholdColor: [3]float64{0.76, 0.35, 0.02},
+		max:            1,
+		filled:         filled,
+		hover:          -1,
+		pinned:         -1,
 	}
 	chartStates[ptr] = st
 	C.set_chart_draw_data(w, ptr)
@@ -2098,7 +2560,7 @@ func NewChart(height int, filled bool) *Chart {
 func (c *Chart) SetSeries(first, second []float64, max float64) {
 	c.state.first = append([]float64(nil), first...)
 	c.state.second = append([]float64(nil), second...)
-	if !(max > 0) {
+	if math.IsNaN(max) || math.IsInf(max, 0) || max <= 0 {
 		max = 1
 	}
 	c.state.max = max
@@ -2143,6 +2605,76 @@ func (c *Chart) SetChrome(textHex, surfaceHex string) {
 func (c *Chart) SetLabels(labels []string) {
 	c.state.labels = append([]string(nil), labels...)
 	C.queue_redraw_widget(c.c())
+}
+
+// SetThreshold draws a dashed horizontal reference line at value with the
+// given label and colour. A non-positive or non-finite value disables it.
+func (c *Chart) SetThreshold(value float64, label, colorHex string) {
+	if math.IsNaN(value) || math.IsInf(value, 0) || value <= 0 {
+		c.state.threshold = 0
+		c.state.thresholdLabel = ""
+	} else {
+		c.state.threshold = value
+		c.state.thresholdLabel = label
+		c.state.thresholdColor = parseHexColor(colorHex)
+	}
+	C.queue_redraw_widget(c.c())
+}
+
+// HasData reports whether the chart currently holds at least one sample.
+func (c *Chart) HasData() bool {
+	return len(c.state.first) > 0 || len(c.state.second) > 0
+}
+
+// ExportPNG renders the chart into an off-screen Cairo surface and returns
+// the encoded PNG bytes at the requested pixel size.
+func (c *Chart) ExportPNG(width, height int) ([]byte, error) {
+	if width <= 0 || height <= 0 {
+		return nil, errors.New("chart export: invalid size")
+	}
+	st := c.state
+	var first, second *C.double
+	if len(st.first) > 0 {
+		first = (*C.double)(unsafe.Pointer(&st.first[0]))
+	}
+	if len(st.second) > 0 {
+		second = (*C.double)(unsafe.Pointer(&st.second[0]))
+	}
+	ct := C.CString(st.thresholdLabel)
+	defer C.free(unsafe.Pointer(ct))
+	var outLen C.size_t
+	ptr := C.chart_png_bytes(C.int(width), C.int(height),
+		first, C.int(len(st.first)), second, C.int(len(st.second)),
+		C.double(st.displayMax()),
+		C.double(st.firstColor[0]), C.double(st.firstColor[1]), C.double(st.firstColor[2]),
+		C.double(st.secondColor[0]), C.double(st.secondColor[1]), C.double(st.secondColor[2]),
+		C.double(st.gridColor[0]), C.double(st.gridColor[1]), C.double(st.gridColor[2]),
+		cBool(st.filled),
+		C.double(st.textColor[0]), C.double(st.textColor[1]), C.double(st.textColor[2]),
+		C.double(st.surfaceColor[0]), C.double(st.surfaceColor[1]), C.double(st.surfaceColor[2]),
+		C.double(st.threshold),
+		C.double(st.thresholdColor[0]), C.double(st.thresholdColor[1]), C.double(st.thresholdColor[2]),
+		ct, &outLen)
+	if ptr == nil {
+		return nil, errors.New("chart export: could not encode PNG")
+	}
+	defer C.chart_png_free(unsafe.Pointer(ptr))
+	return C.GoBytes(unsafe.Pointer(ptr), C.int(outLen)), nil
+}
+
+// CopyPNG renders the chart and copies it to the display clipboard as an image.
+func (c *Chart) CopyPNG(width, height int) error {
+	data, err := c.ExportPNG(width, height)
+	if err != nil {
+		return err
+	}
+	if len(data) == 0 {
+		return errors.New("chart copy: empty image")
+	}
+	if C.set_clipboard_png(c.c(), unsafe.Pointer(&data[0]), C.gsize(len(data))) == 0 {
+		return errors.New("chart copy: clipboard unavailable")
+	}
+	return nil
 }
 
 // SetValueFormat sets how hovered values are formatted and the series names

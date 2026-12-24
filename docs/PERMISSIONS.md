@@ -120,6 +120,58 @@ can make.
   prefix it with `sudo`. `sentinel daemon install` only reports whether linger is on;
   it never enables it.
 
+## HostPOS WiFi (hotspot administration)
+
+HostPOS WiFi is optional and is the only part of the application that can write
+system network configuration. Read-only inspection (capability detection,
+device lists, statistics and diagnostics) works as a normal user whenever the
+underlying tools can be queried. There are two real backends, detected and
+reported honestly:
+
+- **NetworkManager shared mode (no `hostapd`, no `sudo` required):** when
+  `nmcli` is installed, NetworkManager is running, and polkit grants the local
+  user `wifi.share.protected`, `settings.modify.system`, `settings.modify.own`
+  and `network-control` (the distribution's NetworkManager wheel rule usually
+  provides these), HostPOS creates its own profile named
+  `hostpos-wifi-<adapter>` via direct `nmcli` argument arrays, brings it up,
+  reads status/stations with `nmcli` + `iw`, and deletes only that profile on
+  Stop. WPA2-PSK, SSID, channel/band, gateway/subnet, shared DHCP pool and lease
+  are controlled by NetworkManager (which runs its own `dnsmasq` instance).
+  Custom DNS servers are not applied in this mode (the system DNS is used and
+  the UI warns about it), DHCP reservations are rejected, and WPA3, mixed,
+  open, hidden SSID, dual band, widths above 20 MHz, fixed standard/TX power,
+  client limits/timeouts, bandwidth limits and nftables access policy/client
+  isolation require the optional hostapd path. Kicking a client with `iw
+  station del` may still require administrator privileges.
+- **Optional hostapd path (full features, requires root or passwordless
+  `sudo -n`):** preferred automatically when `hostapd` is installed and
+  `root`/`sudo -n` is available:
+  - **Tools/services:** `hostapd` (and `hostapd_cli` for station control),
+    `dnsmasq` for DHCP/DNS, `nft` from nftables for the access policy and
+    internet-block tables, `tc` from iproute2 for bandwidth limits, `iw` and
+    `ip` for wireless/interface inspection, and optionally `nmcli`.
+  - **Files and state:** `/etc/hostapd/hostpos-wifi.conf`,
+    `/etc/dnsmasq.d/hostpos-wifi.conf`, `/run/hostpos-hostapd.pid`,
+    `/run/hostpos-wifi.json`, the `/run/hostapd` control socket, nftables tables
+    `hostpos_wifi` and `hostpos_netctl`, and tc qdiscs on the selected adapter.
+  - To enable the advanced path on Debian/Ubuntu, install the tools explicitly
+    (`sudo apt install hostapd dnsmasq iproute2 nftables iw` — or the
+    equivalent for your distribution) and either run HostPOS with the needed
+    privileges or configure scoped `sudo -n` rules. HostPOS never changes
+    polkit rules, sudoers or privileges by itself. Prefer limiting any
+    passwordless sudo rule to the exact required binaries and reviewing it with
+    `visudo -f /etc/sudoers.d/hostpos`.
+- **Execution model:** commands are executed directly with argument arrays
+  (never through a user-built shell string), inputs are validated first and
+  failed applies roll back to the previous configuration. Hotspot data lives in
+  the separate writable `hotspot.db` in the application data directory.
+- **Abilities and current hardware:** the Diagnostics page shows the active
+  backend, every tool/service, privileges and each feature state
+  (`available`, `needs_config`, `needs_permissions`, `unsupported`,
+  `unavailable`); the UI never fakes a successful start. On the current test
+  host `wlan0` supports AP only on 2.4 GHz channels 1–11 (5 GHz is
+  NoIR/disabled, no 11ax or simultaneous dual-band), and basic NetworkManager
+  shared mode works without `hostapd` or passwordless `sudo`.
 ## What not to do
 
 - Do not run `sentineld` as root.

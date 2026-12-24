@@ -420,7 +420,7 @@ headerbar { background: @surface; color: @text; border-bottom: 1px solid @border
 .social-link .social-name, .social-link .social-handle { text-decoration-line: none; }
 .social-link:hover .social-handle, .social-link:active .social-handle,
 link.social-link:hover .social-handle, link.social-link:active .social-handle { color: @on_accent; }
-.extra-banner { padding: 0; overflow: hidden; border-radius: 14px; }
+.extra-banner { padding: 0; border-radius: 14px; }
 .unlock-badge { background: @accent; color: @on_accent; border-radius: 99px; padding: 3px 10px; font-size: 85%; font-weight: bold; }
 .feature-row { background: @bg; border: 1px solid @border; border-radius: 10px; padding: 10px 12px; }
 .compact .card { padding: 12px; }
@@ -454,9 +454,19 @@ link.social-link:hover .social-handle, link.social-link:active .social-handle { 
 .sev-info { border-left: 4px solid @accent; }
 .sev-warning { border-left: 4px solid @warn; }
 .sev-error, .sev-critical { border-left: 4px solid @danger; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button) { background: @surface; color: @text; border: 1px solid @border; box-shadow: none; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):hover { background: @hover; }
-button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):active { background: @accent; color: @on_accent; border-color: @accent; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):not(.palette-row) { background: @surface; color: @text; border: 1px solid @border; box-shadow: none; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):not(.palette-row):hover { background: @hover; }
+button:not(.nav-item):not(.link):not(.copy-chip):not(.ip-chip):not(.social-link):not(.palette-option):not(.theme-choice):not(.avatar-button):not(.palette-row):active { background: @accent; color: @on_accent; border-color: @accent; }
+button.chart-export { padding: 4px 12px; }
+.profile-item { background: transparent; }
+button.profile-delete { padding: 4px 10px; }
+.palette-backdrop { background: alpha(black, 0.45); }
+.palette-panel { background: @surface; border: 1px solid @accent; border-radius: 16px; padding: 18px; box-shadow: 0 12px 34px alpha(black, 0.38); }
+.palette-title { color: @accent; font-size: 125%; font-weight: bold; }
+button.palette-row { background: @surface; color: @text; border: 1px solid @border; border-radius: 10px; padding: 8px 12px; box-shadow: none; }
+button.palette-row:hover { background: @hover; }
+button.palette-row.selected, button.palette-row.selected:hover { background: @accent; color: @on_accent; border-color: @accent; }
+button.palette-row.selected label { color: @on_accent; }
 button.copy-chip { background: @hover; color: @text; border: 1px solid @border; border-radius: 999px; padding: 3px 11px; box-shadow: none; font-weight: bold; }
 button.copy-chip:hover { background: @accent; color: @on_accent; border-color: @accent; }
 button.copy-chip:active { background: @accent; color: @on_accent; }
@@ -483,6 +493,7 @@ window.extra-theme { background: @bg; }
 .extra-theme .ip-chip:hover { background: @accent; color: @on_accent; }
 .extra-theme .page-title, .extra-theme .card-title, .extra-theme .section-title,
 .extra-theme .nav-group { color: @accent; }
+.extra-theme .palette-panel { background: alpha(@surface, 0.96); }
 `
 
 // stylesheet builds the CSS of the resolved theme.

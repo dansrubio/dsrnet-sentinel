@@ -4,10 +4,10 @@
 > funcionalidad se comienza, se modifica, se completa o se bloquea. Ninguna
 > herramienta se marca como completada sin implementación real probada.
 
-- **Última actualización:** 2026-12-23
-- **Fase actual:** Fase 10 — Temas ilustrados y pulido de Acerca de (completada); fases 0–10 completadas
-- **Última tarea completada:** Fase 10 (botones y tarjetas de enlace de Acerca de corregidos para `GtkLinkButton`, 13 temas extra con fondos ilustrados libres de derechos, degradados de transparencia y motivos Cairo a ventana completa y en la banda, Terminal retirado, nuevos temas Dark Souls/Metal Gear/Call of Duty/Assassin's Creed y colores más sólidos y vivos); antes: Fase 9, Fase 8, rediseño de temas y gráficas, Fase 7, Fase 6, bloqueo de UI corregido, Configuración unificada y Acerca de con foto de GitHub y enlaces
-- **Herramienta en desarrollo:** Ninguna (todas las fases 0–10 completadas)
+- **Última actualización:** 2026-12-24
+- **Fase actual:** Fase 12 — HostPOS WiFi y temas especiales (completada); fases 0–11 completadas
+- **Última tarea completada:** Canje de temas especiales uno por uno tras el easter egg y nueve temas nuevos (USA, Cuba, Comunismo, DEXTER, Money, GTA6, JAPON, España y Toxic); corrección del bloqueo inicial de la GUI y optimización de uso
+- **Herramienta en desarrollo:** Ninguna (fases 0–11, módulo HostPOS WiFi y temas especiales completados)
 - **Próxima acción concreta:** Mantenimiento y correcciones que surjan del uso real; no quedan fases de desarrollo pendientes
 
 ---
@@ -83,6 +83,9 @@ SQLite (telemetry.db) ── lectura ──► dashboard  (modelo de lectura com
   - `easter.go`: contador y giro suavizado del easter egg del avatar.
   - `extra_themes.go`: catálogo de 13 temas de cultura popular con su fondo ilustrado, motivo y paleta completa.
   - `assets.go` y `assets/backgrounds/`: fondos JPEG 1280×800 embebidos con `go:embed` y créditos en `assets/CREDITS.md`.
+  - `shortcuts.go` y `palette.go`: normalización de teclas, atajos globales, filtrado y navegación de la paleta de comandos y superposición de ayuda de atajos.
+  - `profiles.go`: perfiles de apariencia integrados y personalizados, validación/normalización y parseo de umbrales.
+  - `chart_export.go`: nombres, tamaños y guardado atómico de PNG de las gráficas en `exports/`.
   - `interact.go`: filtrado de listas por términos, ordenación de procesos y agregación de protocolos para su gráfica circular.
   - `ui_helpers.go`: buscador reutilizable, barra de herramientas y chip de copia.
   - `settings.go`: páginas Configuración (apariencia con bases ordenadas y modo automático, 17 paletas, temas extra, opciones de interfaz, actualización, idioma y origen de datos) y Acerca de (avatar recortado, tarjetas de GitHub/Telegram/Instagram, biografía, funciones, easter egg y banda motif).
@@ -151,7 +154,7 @@ No se añaden dependencias sin justificar su utilidad en el commit.
 ├── dist/                     # binarios compilados (sentinel, sentineld, dsrnet-sentinel-app)
 ├── modules/
 │   ├── alerts/  app/ (+gtkui)  cmd/  config/  daemon/  diagnostics/
-│   ├── dashboard/  devices/  domain/  geo/  netdev/  platform/
+│   ├── dashboard/  devices/  domain/  geo/  hotspot/  netdev/  platform/
 │   ├── probe/  report/  security/  stats/  store/  tui/  usage/
 │   └── app/go.mod            # módulo anidado (CGO/GTK4 aislado)
 ├── pkg/
@@ -1060,9 +1063,84 @@ Pasos completados:
    `TestLookupCanceledWhileWaiting` devuelve `context.DeadlineExceeded` de
    forma determinista (100 ejecuciones con `-race` superadas).
 
+### Pulido de gráficas, tarjetas sociales y avatar (2026-12-23)
+
+1. **Margen superior en las gráficas:** `chartAxisMax` (en `sections.go`)
+   amplía el techo del eje un 20 % por encima del pico real y rechaza valores
+   no positivos o no finitos. Las gráficas de tráfico, latencia y estadísticas
+   lo usan al llamar a `SetSeries`; los metadatos siguen mostrando el pico real.
+2. **Tarjetas sociales de Acerca de:** `socialButton` y `socialCard` centran
+   iconos, nombres y arrobas dentro de los botones; las descripciones ES/EN
+   («Ver GitHub del desarrollador», «Ver Telegram del desarrollador», «Ver
+   Instagram del desarrollador» y «Ver repositorio del proyecto en GitHub») se
+   muestran como tooltip y como etiqueta accesible en lugar de la URL.
+3. **Avatar estable:** la animación de giro usa una secuencia (`avatarAnimSeq`)
+   y `avatarSpinStep`; una reconstrucción de página o un giro nuevo invalidan
+   el callback antiguo sin tocar widgets destruidos, el botón y el avatar se
+   mantienen visibles/sensibles y la imagen en caché se recarga al desbloquear.
+4. **Pruebas y verificación:** pruebas puras de `chartAxisMax`, `avatarSpinStep`
+   y descripciones del catálogo; comprobación visual en GTK 4 (Broadway) de
+   gráficas con picos, iconos sociales centrados, clics 3 y 10 sobre el avatar
+   y desbloqueo de temas.
+
+### Fase 11 — Experiencia y accesibilidad (2026-12-24)
+
+1. **Atajos y paleta de comandos:** `gtkui.ApplicationWindow.ConnectKeys` añade
+   un `GtkEventControllerKey` en fase de captura y entrega nombre de tecla y
+   modificadores a `app.onKey`. `Ctrl+K` (o el botón de búsqueda de la cabecera)
+   abre una paleta superpuesta con campo de búsqueda, filas reutilizables,
+   selección con `↑`/`↓` y ejecución con `Enter`/`Esc`; `F1` muestra la ayuda de
+   atajos, `Ctrl+R`/`F5` actualizan y `Ctrl+Shift+P` pausa o reanuda. El filtrado
+   ignora mayúsculas y tildes, acepta varios términos y conserva el orden; cada
+   fila y control tiene etiqueta accesible. `shortcuts.go` concentra la lógica
+   pura (normalización, acciones, selección con envoltura y filtrado).
+2. **Perfiles de apariencia:** Configuración ofrece cuatro perfiles integrados
+   (predeterminado, claro compacto, oscuro compacto y OLED enfocado) y permite
+   guardar la combinación actual de tema, interfaz compacta, animaciones
+   reducidas y relleno de gráficas con un nombre; los perfiles personalizados
+   se normalizan (espacios, duplicados sin distinguir mayúsculas, máximo 20 y
+   40 caracteres), se pueden aplicar o eliminar y se persisten en `gui.json`.
+   Aplicar un perfil actualiza de inmediato los controles de la página.
+3. **Exportación de gráficas:** las gráficas de tráfico, latencia y
+   estadísticas incorporan botones PNG y Copiar imagen. `Chart.ExportPNG`
+   renderiza con Cairo sobre una superficie de imagen fuera de pantalla a
+   960×340 (tráfico/estadísticas) o 960×260 (latencia), conserva umbral, colores
+   y relleno, y `saveChartPNG` escribe de forma atómica en `exports/` dentro del
+   directorio de datos; `Chart.CopyPNG` publica la textura en el portapapeles
+   mediante `gdk_clipboard_set_texture`. Cada tarjeta muestra el resultado o el
+   error y desactiva la acción con un aviso claro si aún no hay datos.
+4. **Umbrales visuales configurables:** `prefs.go` guarda
+   `traffic_threshold_mib` y `latency_threshold_ms` (0 desactiva; valores no
+   finitos o negativos se rechazan y se limitan a topes amplios). Configuración
+   los edita en vivo aceptando coma o punto decimal, muestra un aviso si la
+   entrada no es válida y el botón de restablecer vuelve a 0. `Chart.SetThreshold`
+   dibuja una línea discontinua con etiqueta y color de aviso; el techo de
+   escala (`chartDisplayMax`) amplía el eje si el umbral supera el pico para que
+   nunca quede fuera de la caja, tanto en pantalla como al exportar.
+5. **Archivos:** `modules/app/shortcuts.go`, `shortcuts_test.go`, `palette.go`,
+   `profiles.go`, `profiles_test.go`, `chart_export.go`, `chart_export_test.go`
+   (nuevos), `window.go`, `sections.go`, `stats.go`, `settings.go`, `prefs.go`,
+   `prefs_test.go`, `i18n.go`, `style.go`, `gtkui/gtkui.go`,
+   `gtkui/gtkui_test.go` (nuevo), `README.md`, `README.es.md`,
+   `DEVELOPMENT_PROGRESS.md`.
+6. **Pruebas:** correspondencia de atajos, acciones de navegación de la paleta,
+   selección con envoltura, filtrado sin tildes y por varios términos, claves
+   del catálogo usadas por la paleta, perfiles (saneado, duplicados, límite,
+   alta/baja), umbrales (límites, coma decimal, entradas inválidas), escala con
+   umbral `chartDisplayMax`, nombres/tamaños/guardado atómico PNG, preferencias
+   inválidas y paridad del catálogo ES/EN; además de `go test -race`, `go vet`,
+   `make vet test headers build app` y comprobación visual en GTK 4 (Broadway)
+   con datos reales: apertura, filtrado con y sin tildes, navegación y ejecución
+   de la paleta, ayuda con `F1`, perfiles integrados y personalizados (aplicar,
+   guardar y eliminar), rechazo de umbrales inválidos, línea de umbral a 2 MiB/s
+   con eje ampliado en Tráfico, exportación PNG de Tráfico y Estadísticas
+   (960×340), copia al portapapeles, y atajos `Ctrl+Shift+P`, `F5` y `Ctrl+R`.
+
 ## 9. Estado actual del proyecto
 
-- **Fases 0–10 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
+- **HostPOS WiFi completado.** Administración integral de punto de acceso con backend `modules/hotspot`, repositorio SQLite en `hotspot.db`, backend Linux en `modules/platform/hotspot_linux.go` y páginas GTK (`modules/app/hostpos*.go`): dashboard, dispositivos, conexiones, whitelist, blacklist, configuración de seguridad/radio/señal, red y DHCP, velocidad y tráfico, estadísticas, registro de eventos y diagnóstico. No se añadieron dependencias externas.
+- **Temas especiales canjeables:** tras los diez toques del avatar se muestra en Configuración un menú de canje; escribir el nombre de un tema desbloquea solo ese tema y lo persiste en `unlocked_themes`. El catálogo tiene 22 temas tras añadir USA, Cuba, Comunismo, DEXTER, Money, GTA6, JAPON, España y Toxic con fondos 1280×800 y motivos Cairo propios.
+- **Fases 0–11 completadas.** Motor funcional e instalado: `sentinel`/`sentineld`
   en `~/.local/bin`, servicio systemd --user activo, app de escritorio instalada
   y lanzador de escritorio creado.
 - La app muestra datos reales de la DB: interfaces con velocidades, ping,
@@ -1096,11 +1174,12 @@ Pasos completados:
   registro máximo de 1 MiB; lecturas vivas del host fuera del hilo GTK en
   paralelo con el store; guarda de secuencia en escaneos Wi-Fi; documentación
   final de permisos y privacidad.
+- **HostPOS WiFi:** backend de dominio, persistencia SQLite en `hotspot.db`, backend Linux (`modules/platform/hotspot_linux.go`), GUI completa con pestañas internas y refresco cada 2 s mediante `gtkui.IdleAdd`, validación previa y rollback, política blacklist > whitelist > autenticación normal, reservas DHCP, límites de velocidad y cuota, contabilidad real desde el arranque del módulo, eventos, exportación CSV/JSON y diagnóstico.
+- **Temas especiales y estabilidad de la GUI:** canje individual por nombre tras el easter egg, 9 temas nuevos con fondos y motivos, supresión de callbacks de `DropDown` durante actualizaciones programáticas para evitar recursión GTK, y una sola consulta mensual de uso por refresco.
 
 ## 11. Funcionalidades pendientes
 
-Ninguna funcionalidad de las fases 0–9. Únicamente quedan límites intencionales
-documentados en la sección 7 y explicados en la propia interfaz:
+No quedan funcionalidades pendientes de las fases 0–11 ni del módulo HostPOS WiFi. Únicamente quedan límites intencionales documentados en la sección 7 y en la propia interfaz:
 
 - El histórico persistido no incluye tráfico por aplicación ni por protocolo de
   transporte (solo en vivo en Conexiones, Seguridad, Paquetes y Protocolos).
@@ -1110,6 +1189,7 @@ documentados en la sección 7 y explicados en la propia interfaz:
   sistema, con estados claros cuando faltan.
 - La carga/guardado de PCAP es síncrona desde el botón (memoria acotada, no así
   el tiempo de proceso de archivos enormes).
+- **HostPOS WiFi en el equipo de pruebas:** `hostapd` no está instalado y no hay `sudo` sin contraseña; el AP básico WPA2-PSK + DHCP funciona mediante el backend NetworkManager compartido (`nmcli` + permisos polkit del grupo `wheel`) sin sudo, con validación real. Las funciones avanzadas (WPA3/mixto/abierta/SSID oculto/doble banda, límites tc, política nftables, reservas DHCP, DNS personalizado, límites de clientes/tiempos) siguen requiriendo hostapd/permisos administrativos y se reportan como `needs_config`/`needs_permissions` sin fingir éxito. El adaptador `wlan0` solo admite AP en 2,4 GHz (canales 1–11), 5 GHz está NoIR/deshabilitado, no hay 11ax ni doble banda simultánea.
 
 ## 12. Errores conocidos
 
@@ -1198,12 +1278,38 @@ documentados en la sección 7 y explicados en la propia interfaz:
     root/`CAP_NET_RAW`, Wi-Fi vía `iw`/`nmcli` con polkit o `CAP_NET_ADMIN`,
     diagnósticos y avatar solo bajo demanda, escrituras limitadas a directorios
     de usuario y rutas elegidas.
+20. **HostPOS WiFi:** dominio en `modules/hotspot`, persistencia en una base
+    SQLite separada (`hotspot.db`) administrada por `modules/store`, backend
+    Linux en `modules/platform/hotspot_linux.go` con ejecución directa mediante
+    argumentos (sin construir órdenes de shell), backend compuesto en
+    `modules/platform/hotspot_auto_linux.go` que usa hostapd con `sudo -n` si
+    está disponible y, si no, NetworkManager en modo compartido (`nmcli` +
+    polkit del grupo `wheel`) para el AP básico WPA2-PSK + DHCP sin sudo.
+    Incluye validación y rollback antes de aplicar cambios, prioridad blacklist >
+    whitelist > autenticación normal, estadísticas reales solo desde el arranque
+    del módulo y detección honesta de capacidades/backend. La GUI expone siete
+    páginas independientes en la barra lateral (Dashboard, Dispositivos,
+    Conexiones, Control de Acceso, Configuración de WiFi y Red, Velocidad,
+    Tráfico y Estadísticas, Registro y Diagnóstico) con refresco real cada 2 s
+    vía `gtkui.IdleAdd`.
+21. **Temas especiales canjeables y refresco:** el easter egg de diez toques
+    persiste `ExtrasUnlocked` y muestra el menú de canje; cada nombre escrito
+    desbloquea solo su tema (sin alterar los demás) y `UnlockedThemes` se
+    valida al cargar. Los desplegables suprimen sus callbacks durante
+    actualizaciones programáticas para evitar señales GTK recursivas, y
+    `loadUsage` reutiliza un único escaneo mensual para día, mes y proyección.
 
 ## 14. Próximos pasos
 
-1. Todas las fases 0–10 están completadas; no quedan fases de desarrollo
-   planificadas.
+1. Las fases 0–11 y el módulo HostPOS WiFi están completados; no quedan fases
+   de desarrollo planificadas.
 2. Mantenimiento: corregir incidencias del uso real y mantener dependencias y
    documentación cuando cambie el comportamiento.
-3. Actualizar este documento si se modifica o amplía alguna funcionalidad.
+3. El AP básico funciona con NetworkManager sin sudo. En equipos donde se
+   necesiten funciones avanzadas (WPA3/mixto/abierta/SSID oculto, límites tc,
+   política nftables, reservas DHCP o DNS personalizado), instalar `hostapd`,
+   `hostapd_cli`, `dnsmasq`, `nftables`, `iproute2` e `iw` y configurar
+   permisos administrativos acotados (`root` o reglas `sudo -n` específicas;
+   HostPOS nunca modifica sudoers ni polkit automáticamente).
+4. Actualizar este documento si se modifica o amplía alguna funcionalidad.
 

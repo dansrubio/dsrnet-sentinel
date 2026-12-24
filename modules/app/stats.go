@@ -158,7 +158,7 @@ func (a *app) buildStats() *gtkui.Box {
 	history.Append(controls)
 	a.statsStatus = newWrapLabel("", "dim")
 	history.Append(a.statsStatus)
-	a.statsChart = a.newChart(200)
+	a.statsChart = a.newChart("stats", 200)
 	a.statsChart.SetValueFormat(func(v float64) string {
 		return dashboard.FormatBytes(uint64(v))
 	}, "↓ "+a.tr("chart.legendRx"), "↑ "+a.tr("chart.legendTx"))
@@ -168,6 +168,8 @@ func (a *app) buildStats() *gtkui.Box {
 	history.Append(a.statsChartEmpty)
 	a.statsChartMeta = newWrapLabel("", "dim")
 	history.Append(a.statsChartMeta)
+	statsExportRow, _ := a.chartExportControls("stats", a.statsChart)
+	history.Append(statsExportRow)
 	box.Append(history)
 
 	a.statsPeaksBox, a.statsPeaksEmpty =
@@ -397,7 +399,7 @@ func (a *app) renderStatsChart(s stats.Snapshot) {
 	}
 	a.statsChart.SetLabels(labels)
 	if maxBytes > 0 {
-		a.statsChart.SetSeries(rx, tx, float64(maxBytes))
+		a.statsChart.SetSeries(rx, tx, chartAxisMax(float64(maxBytes)))
 		a.statsChart.SetVisible(true)
 		a.statsChartEmpty.SetVisible(false)
 	} else {

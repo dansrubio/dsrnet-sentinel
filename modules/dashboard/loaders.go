@@ -168,23 +168,27 @@ func loadDevices(ctx context.Context, r *store.Reader) ([]DeviceRow, error) {
 	return rows, nil
 }
 
-// loadUsage reads the day and month totals plus the month projection.
+// loadUsage reads the day and month totals plus the month projection from a
+// single month-to-date scan, so the costly counter series is read only once.
 func loadUsage(ctx context.Context, r *store.Reader, now time.Time) (UsageSummary, error) {
-	day, err := usage.Query(ctx, r, usage.PeriodDay, "", now)
-	if err != nil {
-		return UsageSummary{}, fmt.Errorf("dashboard: day usage: %w", err)
-	}
-	month, err := usage.Query(ctx, r, usage.PeriodMonth, "", now)
+	now = now.UTC()
+	month, err := usage.RangeQuery(ctx, r, usage.PeriodMonth, "",
+		domain.MonthStart(now), now)
 	if err != nil {
 		return UsageSummary{}, fmt.Errorf("dashboard: month usage: %w", err)
 	}
-	proj, err := usage.ProjectMonth(ctx, r, "", now)
-	if err != nil {
-		return UsageSummary{}, fmt.Errorf("dashboard: usage projection: %w", err)
+	var dayRx, dayTx uint64
+	today := domain.DayStart(now)
+	for _, b := range month.Buckets {
+		if b.Start.Equal(today) {
+			dayRx += b.RxBytes
+			dayTx += b.TxBytes
+		}
 	}
+	proj := usage.ProjectTotals(month.TotalRx, month.TotalTx, now)
 	return UsageSummary{
-		DayRxBytes:   day.TotalRx,
-		DayTxBytes:   day.TotalTx,
+		DayRxBytes:   dayRx,
+		DayTxBytes:   dayTx,
 		MonthRxBytes: month.TotalRx,
 		MonthTxBytes: month.TotalTx,
 		ProjRxBytes:  proj.ProjRx,

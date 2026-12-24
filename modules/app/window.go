@@ -44,14 +44,31 @@ type app struct {
 	refreshBtn  *gtkui.Button
 	pauseBtn    *gtkui.Button
 	paused      bool
+	hp          *hostposPage
 
 	// Preferences and where they live.
-	prefs     prefs
-	prefsPath string
-	dbPath    string
-	dataDir   string
-	theme     themeSpec
-	charts    []*gtkui.Chart
+	prefs      prefs
+	prefsPath  string
+	dbPath     string
+	dataDir    string
+	theme      themeSpec
+	charts     []*gtkui.Chart
+	chartKinds map[*gtkui.Chart]string
+
+	// Command palette and keyboard shortcut help overlays.
+	paletteBtn        *gtkui.Button
+	paletteBackdrop   *gtkui.Box
+	palettePanel      *gtkui.Box
+	paletteEntry      *gtkui.Entry
+	paletteRows       []*gtkui.Button
+	paletteRowTitles  []*gtkui.Label
+	paletteRowDetails []*gtkui.Label
+	paletteHint       *gtkui.Label
+	paletteOpen       bool
+	paletteSel        int
+	paletteShown      []commandDef
+	helpPanel         *gtkui.Box
+	helpOpen          bool
 
 	// Navigation of the current content.
 	stack   *gtkui.Stack
@@ -246,11 +263,13 @@ type app struct {
 	avatarCancel    context.CancelFunc
 	avatarEgg       easterEggState
 	avatarAnimating bool
+	avatarAnimSeq   uint64
 	avatarAnimStart time.Time
 	aboutUnlock     *gtkui.Label
 	motif           *gtkui.Motif
 	backdrop        *gtkui.Backdrop
 	extrasCard      *gtkui.Box
+	redeemCard      *gtkui.Box
 }
 
 type navGroup struct {
@@ -284,6 +303,15 @@ func navGroups() []navGroup {
 			{"diagnostics", "applications-engineering-symbolic", (*app).buildDiagnostics},
 			{"wifi", "network-wireless-symbolic", (*app).buildWifi},
 		}},
+		{"group.hostpos", []navItem{
+			{"hostpos-dashboard", "utilities-system-monitor-symbolic", (*app).buildHostposDashboard},
+			{"hostpos-devices", "computer-symbolic", (*app).buildHostposDevices},
+			{"hostpos-connections", "network-server-symbolic", (*app).buildHostposConnections},
+			{"hostpos-access", "security-high-symbolic", (*app).buildHostposAccess},
+			{"hostpos-config", "network-wireless-symbolic", (*app).buildHostposConfig},
+			{"hostpos-traffic", "network-transmit-receive-symbolic", (*app).buildHostposTraffic},
+			{"hostpos-registry", "applications-engineering-symbolic", (*app).buildHostposRegistry},
+		}},
 		{"group.app", []navItem{
 			{"settings", "preferences-system-symbolic", (*app).buildSettings},
 			{"about", "help-about-symbolic", (*app).buildAbout},
@@ -308,25 +336,20 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 
 	header := gtkui.NewHeaderBar()
 	a.refreshBtn = gtkui.NewButtonFromIconName("view-refresh-symbolic")
-	a.refreshBtn.ConnectClicked(func() {
-		a.statsLoadedAt = time.Time{}
-		if a.loader != nil {
-			a.loader.InvalidateUsage()
-		}
-		a.refresh()
-	})
+	a.refreshBtn.ConnectClicked(a.refreshNow)
 	header.PackStart(a.refreshBtn)
 	a.paused = a.prefs.StartPaused
 	a.pauseBtn = gtkui.NewButton()
-	a.pauseBtn.ConnectClicked(func() {
-		a.paused = !a.paused
-		a.updatePauseButton()
-	})
+	a.pauseBtn.ConnectClicked(a.togglePause)
 	header.PackStart(a.pauseBtn)
+	a.paletteBtn = gtkui.NewButtonFromIconName("system-search-symbolic")
+	a.paletteBtn.ConnectClicked(a.openPalette)
+	header.PackStart(a.paletteBtn)
 	a.updatePauseButton()
 	a.statusLabel = newLabel("", "dim")
 	header.PackEnd(a.statusLabel)
 	win.SetTitlebar(header)
+	win.ConnectKeys(a.onKey)
 
 	a.applyTheme()
 	a.statsPreset = statsDefaultPreset
@@ -354,6 +377,7 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 		a.stopWifiScan()
 		a.stopCapture()
 		a.stopStats()
+		a.stopHostpos()
 		if a.st != nil {
 			_ = a.st.Close()
 			a.st = nil
@@ -374,11 +398,18 @@ func (a *app) buildWindow(gtkApp *gtkui.Application) {
 // at start and again when the language changes.
 func (a *app) buildContent() {
 	a.refreshBtn.SetTooltipText(a.tr("header.refresh"))
+	if a.paletteBtn != nil {
+		a.paletteBtn.SetTooltipText(a.tr("header.paletteTip"))
+		a.paletteBtn.SetAccessibleLabel(a.tr("header.palette"))
+	}
 	a.updatePauseButton()
+	a.resetPaletteState()
 	a.stopDiagnostics()
 	a.stopWifiScan()
 	a.stopCapture()
 	a.stopStats()
+	a.stopHostpos()
+	a.hp = nil
 	a.diagTools = nil
 	// The rows belong to the previous pages; they are created again on demand.
 	a.ifaceRows, a.pingRows, a.connRows, a.procRows, a.routeRows, a.neighborRows, a.devRows, a.evRows =
@@ -409,7 +440,7 @@ func (a *app) buildContent() {
 	a.wifiBox, a.wifiScanBox, a.wifiEmpty = nil, nil, nil
 	a.wifiScanStatus, a.wifiScanSummary, a.wifiScanEmpty, a.wifiScanBtn = nil, nil, nil, nil
 	a.wifiScanCancel = nil
-	a.ipSig, a.charts = "", nil
+	a.ipSig, a.charts, a.chartKinds = "", nil, nil
 	a.pktRows, a.protoRows = nil, nil
 	a.captureIfaceDrop, a.captureIfaceSlot, a.captureStartBtn, a.captureStopBtn = nil, nil, nil, nil
 	a.captureStatus, a.captureSummary, a.pktBox, a.pktEmpty = nil, nil, nil, nil
@@ -418,7 +449,8 @@ func (a *app) buildContent() {
 	a.pcapSummary, a.pcapEntry, a.pcapStatus = nil, nil, nil
 	a.captureIfaceNames = nil
 	a.avatarView, a.avatarBtn = nil, nil
-	a.aboutUnlock, a.motif, a.backdrop, a.extrasCard = nil, nil, nil, nil
+	a.aboutUnlock, a.motif, a.backdrop, a.extrasCard, a.redeemCard = nil, nil, nil, nil, nil
+	a.avatarAnimSeq++
 	a.avatarAnimating = false
 
 	a.backdrop = gtkui.NewBackdrop()
@@ -428,14 +460,14 @@ func (a *app) buildContent() {
 	a.navBtns = make(map[string]*gtkui.Button)
 	nav := gtkui.NewBox(true, 2)
 	nav.AddCSSClass("sidebar")
-	nav.SetSizeRequest(220, -1)
+	nav.SetSizeRequest(240, -1)
 	for _, group := range navGroups() {
 		nav.Append(newLabel(a.tr(group.title), "nav-group"))
 		for _, item := range group.items {
 			a.stack.AddNamed(scrolledPage(item.build(a)), item.name)
 			content := gtkui.NewBox(false, 10)
 			content.Append(gtkui.NewImageFromIconName(item.icon))
-			content.Append(newLabel(a.tr("nav."+item.name), ""))
+			content.Append(newWrapLabel(a.tr("nav."+item.name), ""))
 			btn := gtkui.NewButton()
 			btn.SetChild(content)
 			btn.AddCSSClass("nav-item")
@@ -448,7 +480,7 @@ func (a *app) buildContent() {
 
 	side := gtkui.NewScrolledWindow()
 	side.SetChild(nav)
-	side.SetSizeRequest(220, -1)
+	side.SetSizeRequest(240, -1)
 	mainBox := gtkui.NewBox(false, 0)
 	mainBox.SetHExpand(true)
 	mainBox.SetVExpand(true)
@@ -458,10 +490,26 @@ func (a *app) buildContent() {
 	overlay.SetChild(a.backdrop)
 	overlay.AddOverlay(mainBox)
 	a.win.SetChild(overlay)
+	a.buildPaletteOverlay(overlay)
 	a.styleMotif()
 	a.styleBackdrop()
 	a.updatePacketViews()
 	a.showPage(a.current)
+}
+
+// refreshNow invalidates cached usage and starts an explicit reload.
+func (a *app) refreshNow() {
+	a.statsLoadedAt = time.Time{}
+	if a.loader != nil {
+		a.loader.InvalidateUsage()
+	}
+	a.refresh()
+}
+
+// togglePause flips the automatic refresh pause state.
+func (a *app) togglePause() {
+	a.paused = !a.paused
+	a.updatePauseButton()
 }
 
 // showPage switches to the named page and marks it in the sidebar.
@@ -472,6 +520,9 @@ func (a *app) showPage(name string) {
 	a.current = name
 	a.navBtns[name].AddCSSClass("selected")
 	a.stack.SetVisibleChildName(name)
+	if a.hp != nil && isHostposPage(name) {
+		a.hp.pageActivated(name)
+	}
 	if name == "statistics" {
 		a.maybeLoadStats(time.Now())
 	}
@@ -535,6 +586,7 @@ func (a *app) applyTheme() {
 		c.SetColors(first, second, grid)
 		c.SetChrome(a.theme.Colors["text"], a.theme.Colors["surface"])
 		c.SetFilled(a.prefs.ChartFill)
+		a.updateChartThreshold(c)
 	}
 	colors := donutPalette(a.theme)
 	if a.procChart != nil {
@@ -556,6 +608,9 @@ func (a *app) applyTheme() {
 	a.styleBackdrop()
 	if a.extrasCard != nil {
 		a.extrasCard.SetVisible(a.prefs.ExtrasUnlocked)
+	}
+	if a.redeemCard != nil {
+		a.redeemCard.SetVisible(a.prefs.ExtrasUnlocked)
 	}
 }
 
@@ -640,6 +695,7 @@ func (a *app) tick() {
 	}
 	a.tickCount++
 	a.drainCapture()
+	a.tickHostpos()
 	if themeIsAuto(a.prefs.Theme) && gtkui.SystemPrefersDark() != a.theme.Dark {
 		a.applyTheme()
 	}
